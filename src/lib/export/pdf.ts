@@ -25,193 +25,290 @@ type MRFull = MaterialRequest & {
   })[];
 };
 
-type Cell = { text: string; align?: "left" | "center" | "right"; bold?: boolean };
+type Align = "left" | "center" | "right";
+type Cell = {
+  text: string;
+  align?: Align;
+  bold?: boolean;
+  fill?: string;
+  color?: string;
+};
 
-const PAGE_MARGIN = 40;
-const CONTENT_WIDTH = 515;
-const BOTTOM_MARGIN = 48;
-const TABLE_FONT_SIZE = 8.5;
-const CELL_PADDING = 5;
+const PAGE_MARGIN = 34;
+const CONTENT_WIDTH = 527;
+const CONTENT_TOP = 72;
+const FOOTER_TOP = 668;
+const CONTENT_BOTTOM = FOOTER_TOP - 12;
+const FONT_SIZE = 8;
+const CELL_PADDING = 4;
+const NAVY = "#1F374C";
+const LABEL_FILL = "#E8EEF3";
+const ROW_FILL = "#F5F7F9";
 
 function asText(value: unknown): string {
   return value === null || value === undefined || value === "" ? "N/A" : String(value);
 }
 
-/** Draws a bordered, wrapping table and repeats its header after a page break. */
-function drawTable(
-  doc: PDFKit.PDFDocument,
-  headers: Cell[],
-  rows: Cell[][],
-  widths: number[],
-  startY: number
-): number {
-  const drawHeader = (y: number) => {
-    doc.font("Helvetica-Bold").fontSize(TABLE_FONT_SIZE);
-    let x = PAGE_MARGIN;
-    headers.forEach((cell, index) => {
-      doc.rect(x, y, widths[index], 22).fillAndStroke("#E8E8E8", "#111111");
-      doc.fillColor("#111111").text(cell.text, x + CELL_PADDING, y + 7, {
-        width: widths[index] - CELL_PADDING * 2,
-        align: cell.align ?? "center",
-        lineBreak: false,
-      });
-      x += widths[index];
-    });
-    return y + 22;
-  };
-
-  let y = drawHeader(startY);
-  for (const row of rows) {
-    doc.fontSize(TABLE_FONT_SIZE);
-    const rowHeight = Math.max(
-      22,
-      ...row.map((cell, index) =>
-        doc.heightOfString(cell.text, {
-          width: widths[index] - CELL_PADDING * 2,
-          align: cell.align ?? "left",
-        }) + CELL_PADDING * 2
-      )
-    );
-
-    if (y + rowHeight > doc.page.height - BOTTOM_MARGIN) {
-      doc.addPage();
-      y = drawHeader(PAGE_MARGIN);
+function numberToWords(value: number): string {
+  const ones = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+  const teens = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+  const tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  const underThousand = (n: number): string => {
+    const parts: string[] = [];
+    if (n >= 100) {
+      parts.push(`${ones[Math.floor(n / 100)]} hundred`);
+      n %= 100;
     }
+    if (n >= 20) {
+      parts.push(tens[Math.floor(n / 10)] + (n % 10 ? `-${ones[n % 10]}` : ""));
+    } else if (n >= 10) {
+      parts.push(teens[n - 10]);
+    } else if (n > 0) {
+      parts.push(ones[n]);
+    }
+    return parts.join(" ");
+  };
+  const n = Math.max(0, Math.floor(value));
+  if (n === 0) return "Zero birr only";
+  const groups: [number, string][] = [
+    [1_000_000_000, "billion"],
+    [1_000_000, "million"],
+    [1_000, "thousand"],
+  ];
+  let remainder = n;
+  const parts: string[] = [];
+  for (const [size, label] of groups) {
+    if (remainder >= size) {
+      parts.push(`${underThousand(Math.floor(remainder / size))} ${label}`);
+      remainder %= size;
+    }
+  }
+  if (remainder) parts.push(underThousand(remainder));
+  const words = parts.join(" ");
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} birr only`;
+}
 
+function drawHeaderAndFooter(doc: PDFKit.PDFDocument): void {
+  const range = doc.bufferedPageRange();
+  for (let page = range.start; page < range.start + range.count; page++) {
+    doc.switchToPage(page);
+    doc.font("Helvetica-Bold").fontSize(8.5).fillColor(NAVY).text(getCompanyName().toUpperCase(), PAGE_MARGIN, 28, {
+      width: CONTENT_WIDTH,
+      align: "center",
+    });
+    doc.moveTo(PAGE_MARGIN, 45).lineTo(PAGE_MARGIN + CONTENT_WIDTH, 45).lineWidth(0.7).stroke(NAVY);
+
+    doc.font("Helvetica-Bold").fontSize(8.5).fillColor(NAVY).text("AUTHORIZATION", PAGE_MARGIN, FOOTER_TOP);
+    const y = FOOTER_TOP + 14;
+    const widths = [CONTENT_WIDTH / 3, CONTENT_WIDTH / 3, CONTENT_WIDTH / 3];
+    const roles = ["Prepared / Purchased By", "Checked By", "Approved By"];
     let x = PAGE_MARGIN;
-    row.forEach((cell, index) => {
-      doc.rect(x, y, widths[index], rowHeight).stroke("#111111");
-      doc.font(cell.bold ? "Helvetica-Bold" : "Helvetica").fillColor("#111111").text(
-        cell.text,
-        x + CELL_PADDING,
-        y + CELL_PADDING,
-        {
-          width: widths[index] - CELL_PADDING * 2,
-          align: cell.align ?? "left",
-        }
+    roles.forEach((role, index) => {
+      doc.rect(x, y, widths[index], 20).fillAndStroke(LABEL_FILL, "#7B8791");
+      doc.font("Helvetica-Bold").fontSize(7.5).fillColor(NAVY).text(role, x + 4, y + 6, {
+        width: widths[index] - 8,
+        align: "center",
+      });
+      doc.rect(x, y + 20, widths[index], 36).stroke("#7B8791");
+      doc.font("Helvetica").fontSize(6.7).fillColor("#111111").text(
+        "Name: __________________\nSignature: ______________\nDate: __________________",
+        x + 4,
+        y + 24,
+        { width: widths[index] - 8, align: "left", lineGap: 1 }
       );
       x += widths[index];
     });
-    y += rowHeight;
+    doc.font("Helvetica").fontSize(6.8).fillColor("#3D4852").text(
+      "DOCUMENT CONTROL NOTE: Attach the supplier's original VAT receipt, invoice, delivery note and payment evidence where applicable.",
+      PAGE_MARGIN,
+      y + 61,
+      { width: CONTENT_WIDTH, align: "center" }
+    );
+    doc.rect(PAGE_MARGIN, y + 77, CONTENT_WIDTH, 14).fill(NAVY);
+    doc.font("Helvetica-Bold").fontSize(6.8).fillColor("#FFFFFF").text(
+      "SHEGA INTERIORS  |  PROCUREMENT RECORD",
+      PAGE_MARGIN,
+      y + 81,
+      { width: CONTENT_WIDTH, align: "center" }
+    );
+  }
+}
+
+function addPage(doc: PDFKit.PDFDocument): number {
+  doc.addPage();
+  return CONTENT_TOP;
+}
+
+function drawTable(
+  doc: PDFKit.PDFDocument,
+  rows: Cell[][],
+  widths: number[],
+  startY: number,
+  repeatHeader?: Cell[]
+): number {
+  const drawRow = (row: Cell[], y: number): number => {
+    doc.fontSize(FONT_SIZE);
+    const height = Math.max(
+      22,
+      ...row.map((cell, index) => doc.heightOfString(cell.text, {
+        width: widths[index] - CELL_PADDING * 2,
+        align: cell.align ?? "left",
+      }) + CELL_PADDING * 2)
+    );
+    let x = PAGE_MARGIN;
+    row.forEach((cell, index) => {
+      const fill = cell.fill;
+      if (fill) doc.rect(x, y, widths[index], height).fillAndStroke(fill, "#7B8791");
+      else doc.rect(x, y, widths[index], height).stroke("#7B8791");
+      doc.font(cell.bold ? "Helvetica-Bold" : "Helvetica").fontSize(FONT_SIZE).fillColor(cell.color ?? "#111111").text(
+        cell.text,
+        x + CELL_PADDING,
+        y + CELL_PADDING,
+        { width: widths[index] - CELL_PADDING * 2, align: cell.align ?? "left" }
+      );
+      x += widths[index];
+    });
+    return height;
+  };
+
+  let y = startY;
+  for (const row of rows) {
+    doc.fontSize(FONT_SIZE);
+    const height = Math.max(22, ...row.map((cell, index) => doc.heightOfString(cell.text, { width: widths[index] - CELL_PADDING * 2 }) + CELL_PADDING * 2));
+    if (y + height > CONTENT_BOTTOM) {
+      y = addPage(doc);
+      if (repeatHeader) y += drawRow(repeatHeader, y);
+    }
+    y += drawRow(row, y);
   }
   return y;
 }
 
 function sectionTitle(doc: PDFKit.PDFDocument, title: string, y: number): number {
-  // Keep a section title, its table header, and at least one row together.
-  if (y + 67 > doc.page.height - BOTTOM_MARGIN) {
-    doc.addPage();
-    y = PAGE_MARGIN;
-  }
-  doc.font("Helvetica-Bold").fontSize(11).fillColor("#111111").text(title, PAGE_MARGIN, y);
-  doc.moveTo(PAGE_MARGIN, y + 17).lineTo(PAGE_MARGIN + CONTENT_WIDTH, y + 17).stroke("#111111");
-  return y + 23;
+  if (y + 52 > CONTENT_BOTTOM) y = addPage(doc);
+  doc.font("Helvetica-Bold").fontSize(9).fillColor(NAVY).text(title, PAGE_MARGIN, y);
+  return y + 16;
+}
+
+function receiptNumber(pr: PurchaseRequest): string {
+  return `PRC-${pr.prNumber.replace(/^PR-?/i, "")}`;
+}
+
+function drawPurchaseReceipt(
+  doc: PDFKit.PDFDocument,
+  mr: MRFull,
+  pr: NonNullable<MRFull["purchaseRequests"]>[number],
+  startY: number
+): number {
+  let y = startY;
+  doc.font("Helvetica-Bold").fontSize(15).fillColor(NAVY).text("PURCHASE RECEIPT", PAGE_MARGIN, y, {
+    width: CONTENT_WIDTH,
+    align: "center",
+  });
+  doc.font("Helvetica-Oblique").fontSize(8).fillColor("#646E78").text(
+    "Internal procurement and goods/payment documentation",
+    PAGE_MARGIN,
+    y + 21,
+    { width: CONTENT_WIDTH, align: "center" }
+  );
+  y += 42;
+
+  const label = (text: string): Cell => ({ text, bold: true, fill: LABEL_FILL, color: NAVY });
+  y = drawTable(doc, [
+    [label("Receipt No."), { text: receiptNumber(pr) }, label("Date"), { text: formatDate(pr.approvalDate ?? pr.createdAt) }],
+    [label("Purchase Request"), { text: pr.prNumber }, label("Material Request"), { text: mr.mrNumber }],
+    [label("Project"), { text: mr.projectName }, label("Project Type"), { text: asText(mr.projectType) }],
+    [label("BOQ / Work Section"), { text: asText(mr.boq) }, label("Purchase Status"), { text: statusLabel(pr.status) }],
+  ], [106, 158, 106, 157], y);
+
+  y = sectionTitle(doc, "SUPPLIER INFORMATION", y + 13);
+  y = drawTable(doc, [
+    [label("Supplier Name"), { text: pr.supplierName }, label("Phone"), { text: asText(pr.supplierPhone) }],
+    [label("Account Number"), { text: asText(pr.accountNumber) }, label("VAT Receipt No."), { text: asText(pr.vatReceiptNumber) }],
+  ], [106, 158, 106, 157], y);
+
+  y = sectionTitle(doc, "PURCHASED MATERIALS", y + 13);
+  const itemHeader: Cell[] = [
+    { text: "No.", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Description", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Unit", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Qty", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Unit Price (ETB)", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Amount (ETB)", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+  ];
+  y = drawTable(doc, [
+    itemHeader,
+    ...pr.items.map((item, index): Cell[] => [
+      { text: String(index + 1), align: "center", fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: item.itemName, fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: item.unit, align: "center", fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: String(decimalToNumber(item.quantity)), align: "right", fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: formatMoney(item.unitPrice), align: "right", fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: formatMoney(item.amount), align: "right", fill: index % 2 === 0 ? ROW_FILL : undefined },
+    ]),
+  ], [23, 235, 35, 38, 98, 98], y, itemHeader);
+
+  y = sectionTitle(doc, "COST SUMMARY", y + 13);
+  y = drawTable(doc, [
+    [label("Subtotal (excluding VAT)"), { text: `ETB ${formatMoney(pr.subtotal)}`, align: "right" }],
+    [label(`VAT (${pr.vatStatus.replace("VAT ", "")})`), { text: `ETB ${formatMoney(pr.vatAmount)}`, align: "right" }],
+    [{ text: "GRAND TOTAL", bold: true, fill: NAVY, color: "#FFFFFF" }, { text: `ETB ${formatMoney(pr.grandTotal)}`, bold: true, fill: NAVY, color: "#FFFFFF", align: "right" }],
+    [label("Amount in words"), { text: numberToWords(decimalToNumber(pr.grandTotal)) }],
+  ], [190, 337], y);
+  return y;
+}
+
+function drawMaterialRequestOnly(doc: PDFKit.PDFDocument, mr: MRFull, startY: number): number {
+  let y = startY;
+  doc.font("Helvetica-Bold").fontSize(15).fillColor(NAVY).text("MATERIAL REQUEST", PAGE_MARGIN, y, {
+    width: CONTENT_WIDTH,
+    align: "center",
+  });
+  y += 30;
+  const label = (text: string): Cell => ({ text, bold: true, fill: LABEL_FILL, color: NAVY });
+  y = drawTable(doc, [
+    [label("Material Request"), { text: mr.mrNumber }, label("Date"), { text: formatDate(mr.requestDate) }],
+    [label("Project"), { text: mr.projectName }, label("Project Type"), { text: asText(mr.projectType) }],
+    [label("BOQ / Work Section"), { text: asText(mr.boq) }, label("Status"), { text: statusLabel(mr.status) }],
+    [label("Requested By"), { text: getRequesterDisplayName(mr) }, { text: "", fill: LABEL_FILL }, { text: "" }],
+  ], [106, 158, 106, 157], y);
+  y = sectionTitle(doc, "REQUESTED MATERIALS", y + 13);
+  const header: Cell[] = [
+    { text: "No.", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Line ID", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Description", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Unit", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Qty", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+  ];
+  return drawTable(doc, [
+    header,
+    ...mr.items.map((item, index): Cell[] => [
+      { text: String(index + 1), align: "center", fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: asText(item.lineId), align: "center", fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: item.itemName, fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: item.unit, align: "center", fill: index % 2 === 0 ? ROW_FILL : undefined },
+      { text: String(decimalToNumber(item.quantity)), align: "right", fill: index % 2 === 0 ? ROW_FILL : undefined },
+    ]),
+  ], [30, 105, 290, 45, 57], y, header);
 }
 
 export async function generateMaterialRequestPdf(mr: MRFull): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: PAGE_MARGIN, size: "A4" });
+    const doc = new PDFDocument({ margin: PAGE_MARGIN, size: "A4", bufferPages: true });
     const chunks: Buffer[] = [];
-
     doc.on("data", (chunk: Buffer) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
 
-    doc.font("Helvetica-Bold").fontSize(17).fillColor("#111111").text(getCompanyName(), {
-      align: "center",
-    });
-    doc.font("Helvetica-Bold").fontSize(13).text("Material Request", { align: "center" });
-    doc.moveDown(1);
-
-    let y = doc.y;
-    y = drawTable(
-      doc,
-      [{ text: "Request information", bold: true }, { text: "Details", bold: true }],
-      [
-        [{ text: "MR Number", bold: true }, { text: mr.mrNumber }],
-        [{ text: "Project", bold: true }, { text: mr.projectName }],
-        [{ text: "Project Type", bold: true }, { text: asText(mr.projectType) }],
-        [{ text: "BOQ", bold: true }, { text: asText(mr.boq) }],
-        [{ text: "Request Date", bold: true }, { text: formatDate(mr.requestDate) }],
-        [{ text: "Requested By", bold: true }, { text: getRequesterDisplayName(mr) }],
-        [{ text: "Status", bold: true }, { text: statusLabel(mr.status) }],
-      ],
-      [155, 360],
-      y
-    );
-
-    y = sectionTitle(doc, "Materials", y + 14);
-    y = drawTable(
-      doc,
-      [
-        { text: "#" }, { text: "Line ID" }, { text: "Material / Description" },
-        { text: "Quantity" }, { text: "UOM" },
-      ],
-      mr.items.map((item, index) => [
-        { text: String(index + 1), align: "center" },
-        { text: asText(item.lineId), align: "center" },
-        { text: item.itemName },
-        { text: String(decimalToNumber(item.quantity)), align: "right" },
-        { text: item.unit, align: "center" },
-      ]),
-      [30, 100, 260, 70, 55],
-      y
-    );
-
-    for (const pr of mr.purchaseRequests ?? []) {
-      y = sectionTitle(doc, `Purchase Request: ${pr.prNumber}`, y + 16);
-      y = drawTable(
-        doc,
-        [{ text: "Purchase information", bold: true }, { text: "Details", bold: true }],
-        [
-          [{ text: "Status", bold: true }, { text: statusLabel(pr.status) }],
-          [{ text: "Supplier", bold: true }, { text: pr.supplierName }],
-          [{ text: "Phone", bold: true }, { text: asText(pr.supplierPhone) }],
-          [{ text: "VAT Receipt", bold: true }, { text: asText(pr.vatReceiptNumber) }],
-          [{ text: "Account", bold: true }, { text: asText(pr.accountNumber) }],
-        ],
-        [155, 360],
-        y
-      );
-
-      y = sectionTitle(doc, "Purchase Items", y + 14);
-      y = drawTable(
-        doc,
-        [
-          { text: "#" }, { text: "Material / Description" }, { text: "Qty" },
-          { text: "UOM" }, { text: "Unit Price (ETB)" }, { text: "Amount (ETB)" },
-        ],
-        pr.items.map((item, index) => [
-          { text: String(index + 1), align: "center" },
-          { text: item.itemName },
-          { text: String(decimalToNumber(item.quantity)), align: "right" },
-          { text: item.unit, align: "center" },
-          { text: formatMoney(item.unitPrice), align: "right" },
-          { text: formatMoney(item.amount), align: "right" },
-        ]),
-        [25, 205, 40, 45, 100, 100],
-        y
-      );
-
-      y = sectionTitle(doc, "Cost and Delivery Summary", y + 14);
-      y = drawTable(
-        doc,
-        [{ text: "Summary", bold: true }, { text: "Details", bold: true }],
-        [
-          [{ text: "Subtotal", bold: true }, { text: `ETB ${formatMoney(pr.subtotal)}`, align: "right" }],
-          [{ text: `VAT (${pr.vatStatus})`, bold: true }, { text: `ETB ${formatMoney(pr.vatAmount)}`, align: "right" }],
-          [{ text: "Grand Total", bold: true }, { text: `ETB ${formatMoney(pr.grandTotal)}`, align: "right", bold: true }],
-          [{ text: "Expected Delivery", bold: true }, { text: asText((pr as any).expectedDeliveryDate ? formatDate((pr as any).expectedDeliveryDate) : null) }],
-          [{ text: "Delivery Remarks", bold: true }, { text: asText((pr as any).deliveryRemarks) }],
-          [{ text: "Purchaser", bold: true }, { text: pr.purchaser.fullName }],
-          [{ text: "Approval Date", bold: true }, { text: asText(pr.approvalDate ? formatDate(pr.approvalDate) : null) }],
-          [{ text: "Approved By", bold: true }, { text: asText(pr.approvedBy?.fullName) }],
-        ],
-        [180, 335],
-        y
-      );
+    const prs = mr.purchaseRequests ?? [];
+    if (prs.length === 0) {
+      drawMaterialRequestOnly(doc, mr, CONTENT_TOP);
+    } else {
+      prs.forEach((pr, index) => {
+        drawPurchaseReceipt(doc, mr, pr, index === 0 ? CONTENT_TOP : addPage(doc));
+      });
     }
-
+    drawHeaderAndFooter(doc);
     doc.end();
   });
 }
