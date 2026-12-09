@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard } from "grammy";
 import prisma from "./prisma";
-import { getAdminTelegramIds } from "./config";
+import { getAdminTelegramIds, getNotificationGroupChatId } from "./config";
 import {
   formatDate,
   formatMoney,
@@ -52,6 +52,26 @@ async function sendMessage(telegramId: bigint | number, text: string, replyMarku
   }
 }
 
+/** Sends a copy to the optional operations group without interrupting normal notifications. */
+async function sendGroupUpdate(text: string) {
+  const groupId = getNotificationGroupChatId();
+  if (!groupId) return;
+  // Telegram caps a message at 4,096 characters. Split between complete lines so
+  // large requests retain all item details and valid HTML formatting.
+  const lines = text.split("\n");
+  let chunk = "";
+  for (const line of lines) {
+    const next = chunk ? `${chunk}\n${line}` : line;
+    if (next.length > 3900 && chunk) {
+      await sendMessage(groupId, chunk);
+      chunk = line;
+    } else {
+      chunk = next;
+    }
+  }
+  if (chunk) await sendMessage(groupId, chunk);
+}
+
 async function createNotification(
   userId: string,
   message: string,
@@ -94,6 +114,36 @@ function formatMrSummaryHtml(mr: {
   return text;
 }
 
+function formatPurchaseStatusDetails(
+  mr: any,
+  pr: any,
+  heading: string,
+  remarks?: string
+): string {
+  let text = `${heading}\n\n`;
+  text += `<b>${esc(getCompanyName())}</b>\n\n`;
+  text += `📌 Status: <b>${esc(statusLabel(pr.status))}</b>\n`;
+  text += `📅 Date: <b>${formatDate(pr.createdAt)}</b>\n`;
+  text += `📄 MR No.: <b>${esc(mr.mrNumber)}</b>\n`;
+  text += `📄 PR No.: <b>${esc(pr.prNumber)}</b>\n`;
+  text += `📁 Project: <b>${esc(mr.projectName)}</b>\n`;
+  text += `🏗 Project Type: <b>${esc(mr.projectType ?? "—")}</b>\n`;
+  text += `👤 Requested By: <b>${esc(getRequesterDisplayName(mr))}</b>\n\n`;
+  text += `🎯 <b>Supplier Information</b>\n`;
+  text += `Name: <b>${esc(pr.supplierName)}</b>\n`;
+  text += `Phone: <b>${esc(pr.supplierPhone ?? "—")}</b>\n`;
+  text += `Account: <b>${esc(pr.accountNumber ?? "—")}</b>\n\n`;
+  text += `📦 <b>Purchased Materials</b>\n`;
+  pr.items.forEach((item: any, index: number) => {
+    text += `${index + 1}. <b>${esc(item.itemName)}</b> — <b>${decimalToNumber(item.quantity)} ${esc(item.unit)}</b> × ETB <b>${formatMoney(item.unitPrice)}</b> = ETB <b>${formatMoney(item.amount)}</b>\n`;
+  });
+  text += `\n💰 Subtotal: <b>ETB ${formatMoney(pr.subtotal)}</b>\n`;
+  text += `VAT (${esc(pr.vatStatus)}): <b>ETB ${formatMoney(pr.vatAmount)}</b>\n`;
+  text += `Grand Total: <b>ETB ${formatMoney(pr.grandTotal)}</b>`;
+  if (remarks) text += `\n\n📝 Reason: <b>${esc(remarks)}</b>`;
+  return text;
+}
+
 export async function notifyMrSubmitted(mrId: string) {
   const mr = await prisma.materialRequest.findUnique({
     where: { id: mrId },
@@ -122,6 +172,7 @@ export async function notifyMrSubmitted(mrId: string) {
   for (const adminId of adminIds) {
     await sendMessage(adminId, adminMsg, inlineKb);
   }
+  await sendGroupUpdate(`🔔 <b>Material Request Pending Approval</b>\n\n${summary}`);
 }
 
 export async function notifyMrApproved(mrId: string) {
@@ -162,6 +213,7 @@ export async function notifyMrApproved(mrId: string) {
       mrId
     );
   }
+  await sendGroupUpdate(`✅ <b>Material Request Approved</b>\n\n${summary}`);
 }
 
 export async function notifyMrRejected(mrId: string, remarks?: string) {
@@ -181,6 +233,7 @@ export async function notifyMrRejected(mrId: string, remarks?: string) {
     `Material Request ${mr.mrNumber} rejected`,
     mrId
   );
+  await sendGroupUpdate(msg);
 }
 
 export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
@@ -255,6 +308,7 @@ export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
   for (const adminId of adminIds) {
     await sendMessage(adminId, adminMsg, inlineKb);
   }
+  await sendGroupUpdate(formatPurchaseStatusDetails(mr, pr, "🔔 <b>Purchase Request Pending Approval</b>"));
 }
 
 export async function notifyPurchaseApproved(mrId: string, prId: string) {
@@ -318,6 +372,8 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
     `Purchase completed for ${mr.mrNumber} (PR: ${pr.prNumber})`,
     mrId
   );
+
+  await sendGroupUpdate(formatPurchaseStatusDetails(mr, pr, "✅ <b>Purchase Request Approved</b>"));
 
   await sendMessage(pr.purchaser.telegramId, msg);
   await createNotification(
@@ -455,11 +511,11 @@ export async function notifyPaymentCompleted(prId: string, paidByUserId: string)
 export async function notifyPurchaseRejected(mrId: string, prId: string, remarks?: string) {
   const mr = await prisma.materialRequest.findUnique({
     where: { id: mrId },
-    include: { requestedBy: true },
+    include: { requestedBy: true, items: true },
   });
   const pr = await prisma.purchaseRequest.findUnique({
     where: { id: prId },
-    include: { purchaser: true },
+    include: { purchaser: true, items: true },
   });
   if (!mr || !pr) return;
 
@@ -474,6 +530,7 @@ export async function notifyPurchaseRejected(mrId: string, prId: string, remarks
     `Purchase ${pr.prNumber} rejected for ${mr.mrNumber}`,
     mrId
   );
+  await sendGroupUpdate(formatPurchaseStatusDetails(mr, pr, "❌ <b>Purchase Request Rejected</b>", remarks));
 }
 
 export function getWebhookSecret(): string | undefined {

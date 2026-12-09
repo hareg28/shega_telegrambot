@@ -94,6 +94,7 @@ Required variables:
 | `ADMIN_TELEGRAM_IDS` | Comma-separated admin Telegram user IDs |
 | `WEBHOOK_URL` | Public app URL (e.g. `https://your-app.vercel.app`) |
 | `WEBHOOK_SECRET` | Secret token for webhook verification |
+| `TELEGRAM_NOTIFICATION_GROUP_ID` | Optional group/supergroup chat ID for full pending, approved, and rejected MR/PR updates |
 
 Optional:
 
@@ -104,6 +105,8 @@ Optional:
 | `GOOGLE_*` | Google Sheets integration for completed purchases |
 
 Get your Telegram ID from [@userinfobot](https://t.me/userinfobot).
+
+To send workflow updates to a group, add the bot to that group and set `TELEGRAM_NOTIFICATION_GROUP_ID` to its numeric chat ID (typically beginning with `-100`). The bot continues its normal direct notifications as well.
 
 ### 3. Initialize database
 

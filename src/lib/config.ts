@@ -24,6 +24,17 @@ export function getViewerTelegramIds(): bigint[] {
   return parseTelegramIds(process.env.VIEWER_TELEGRAM_IDS);
 }
 
+/** Optional Telegram group/supergroup used for operational request updates. */
+export function getNotificationGroupChatId(): bigint | null {
+  const raw = process.env.TELEGRAM_NOTIFICATION_GROUP_ID?.trim();
+  if (!raw || !/^-?\d+$/.test(raw)) return null;
+  try {
+    return BigInt(raw);
+  } catch {
+    return null;
+  }
+}
+
 export function resolveRoleFromTelegramId(telegramId: bigint): UserRole {
   if (getAdminTelegramIds().includes(telegramId)) return "ADMINISTRATOR";
   if (getPurchaserTelegramIds().includes(telegramId)) return "PURCHASER";
