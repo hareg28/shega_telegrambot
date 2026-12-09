@@ -52,24 +52,73 @@ async function sendMessage(telegramId: bigint | number, text: string, replyMarku
   }
 }
 
-/** Sends a copy to the optional operations group without interrupting normal notifications. */
-async function sendGroupUpdate(text: string) {
+type GroupMessageDetails = { chatId: string; messageIds: number[] };
+
+/**
+ * Posts the initial group status and edits that same Telegram message as the
+ * request progresses. The mapping is stored in ActivityLog so it survives a
+ * bot restart without a new database table.
+ */
+async function sendGroupUpdate(entityType: "MaterialRequest" | "PurchaseRequest", entityId: string, text: string) {
   const groupId = getNotificationGroupChatId();
   if (!groupId) return;
   // Telegram caps a message at 4,096 characters. Split between complete lines so
   // large requests retain all item details and valid HTML formatting.
   const lines = text.split("\n");
+  const chunks: string[] = [];
   let chunk = "";
   for (const line of lines) {
     const next = chunk ? `${chunk}\n${line}` : line;
     if (next.length > 3900 && chunk) {
-      await sendMessage(groupId, chunk);
+      chunks.push(chunk);
       chunk = line;
     } else {
       chunk = next;
     }
   }
-  if (chunk) await sendMessage(groupId, chunk);
+  if (chunk) chunks.push(chunk);
+
+  const previous = await prisma.activityLog.findFirst({
+    where: { action: "GROUP_STATUS_MESSAGE", entityType, entityId },
+    orderBy: { createdAt: "desc" },
+  });
+  const previousDetails = previous?.details as GroupMessageDetails | null;
+  const canEdit = previousDetails?.chatId === groupId.toString()
+    && previousDetails.messageIds.length === chunks.length;
+
+  if (canEdit) {
+    try {
+      await Promise.all(chunks.map((message, index) =>
+        getBot().api.editMessageText(Number(groupId), previousDetails.messageIds[index], message, {
+          parse_mode: "HTML",
+        })
+      ));
+      return;
+    } catch (error: any) {
+      // "message is not modified" already means the saved status is correct.
+      if (String(error?.description ?? error?.message ?? error).includes("message is not modified")) return;
+      console.error("Failed to update group status message; posting a replacement:", error);
+    }
+  }
+
+  const messageIds: number[] = [];
+  for (const message of chunks) {
+    try {
+      const sent = await getBot().api.sendMessage(Number(groupId), message, { parse_mode: "HTML" });
+      messageIds.push(sent.message_id);
+    } catch (error) {
+      console.error(`Failed to send group update to ${groupId}:`, error);
+      return;
+    }
+  }
+  const details: GroupMessageDetails = { chatId: groupId.toString(), messageIds };
+  if (previous) {
+    await prisma.activityLog.update({ where: { id: previous.id }, data: { details } });
+  } else {
+    await prisma.activityLog.create({
+      data: { action: "GROUP_STATUS_MESSAGE", entityType, entityId, details },
+    });
+  }
 }
 
 async function createNotification(
@@ -172,7 +221,7 @@ export async function notifyMrSubmitted(mrId: string) {
   for (const adminId of adminIds) {
     await sendMessage(adminId, adminMsg, inlineKb);
   }
-  await sendGroupUpdate(`🔔 <b>Material Request Pending Approval</b>\n\n${summary}`);
+  await sendGroupUpdate("MaterialRequest", mr.id, `🔔 <b>Material Request Pending Approval</b>\n\n${summary}`);
 }
 
 export async function notifyMrApproved(mrId: string) {
@@ -213,7 +262,7 @@ export async function notifyMrApproved(mrId: string) {
       mrId
     );
   }
-  await sendGroupUpdate(`✅ <b>Material Request Approved</b>\n\n${summary}`);
+  await sendGroupUpdate("MaterialRequest", mr.id, `✅ <b>Material Request Approved</b>\n\n${summary}`);
 }
 
 export async function notifyMrRejected(mrId: string, remarks?: string) {
@@ -233,7 +282,7 @@ export async function notifyMrRejected(mrId: string, remarks?: string) {
     `Material Request ${mr.mrNumber} rejected`,
     mrId
   );
-  await sendGroupUpdate(msg);
+  await sendGroupUpdate("MaterialRequest", mr.id, msg);
 }
 
 export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
@@ -308,7 +357,7 @@ export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
   for (const adminId of adminIds) {
     await sendMessage(adminId, adminMsg, inlineKb);
   }
-  await sendGroupUpdate(formatPurchaseStatusDetails(mr, pr, "🔔 <b>Purchase Request Pending Approval</b>"));
+  await sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "🔔 <b>Purchase Request Pending Approval</b>"));
 }
 
 export async function notifyPurchaseApproved(mrId: string, prId: string) {
@@ -373,7 +422,7 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
     mrId
   );
 
-  await sendGroupUpdate(formatPurchaseStatusDetails(mr, pr, "✅ <b>Purchase Request Approved</b>"));
+  await sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "✅ <b>Purchase Request Approved</b>"));
 
   await sendMessage(pr.purchaser.telegramId, msg);
   await createNotification(
@@ -530,7 +579,7 @@ export async function notifyPurchaseRejected(mrId: string, prId: string, remarks
     `Purchase ${pr.prNumber} rejected for ${mr.mrNumber}`,
     mrId
   );
-  await sendGroupUpdate(formatPurchaseStatusDetails(mr, pr, "❌ <b>Purchase Request Rejected</b>", remarks));
+  await sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "❌ <b>Purchase Request Rejected</b>", remarks));
 }
 
 export function getWebhookSecret(): string | undefined {
