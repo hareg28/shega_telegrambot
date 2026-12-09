@@ -177,6 +177,7 @@ npm run build            # Prisma generate + Next.js build
 npm run db:push          # Push schema to database
 npm run db:studio        # Open Prisma Studio
 npm run bot:set-webhook  # Register Telegram webhook
+npm run bot:polling:windows # Run local polling on Windows using the trusted certificate store
 ```
 
 ## License
