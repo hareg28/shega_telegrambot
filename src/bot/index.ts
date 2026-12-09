@@ -129,6 +129,14 @@ export function createBot(): Bot {
 
   const bot = new Bot(token);
 
+  // The operations group is a notification destination only. Ignoring all
+  // non-private updates prevents reply-keyboard menus and request workflows
+  // from being activated in groups while preserving outbound status updates.
+  bot.use(async (ctx, next) => {
+    if (ctx.chat?.type !== "private") return;
+    await next();
+  });
+
   bot.use(async (ctx, next) => {
     const from = ctx.from;
     if (from) {
