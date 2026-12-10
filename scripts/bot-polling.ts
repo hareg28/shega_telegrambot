@@ -116,6 +116,8 @@ async function main() {
 
 main().catch((err) => {
   console.error("❌ Failed to start polling:", err);
+  // Throwing allows the watchdog task to restart the process after temporary
+  // Telegram, network, or database outages instead of leaving it offline.
   process.exit(1);
 });
 

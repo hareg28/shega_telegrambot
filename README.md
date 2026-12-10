@@ -180,6 +180,16 @@ npm run bot:set-webhook  # Register Telegram webhook
 npm run bot:polling:windows # Run local polling on Windows using the trusted certificate store
 ```
 
+### Keep a Windows polling installation running
+
+For a local Windows installation, install the watchdog once from an elevated PowerShell prompt:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-windows-watchdog.ps1
+```
+
+It starts the bot at Windows startup and restarts it after a crash. The computer and its internet connection must remain on. For availability during computer shutdown, sleep, or internet outages, deploy the webhook endpoint to a managed cloud host and register its HTTPS URL with Telegram.
+
 ## License
 
 Private — Shega Interiors Design and Building PLC
