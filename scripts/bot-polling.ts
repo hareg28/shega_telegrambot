@@ -88,8 +88,8 @@ async function waitForDatabase(maxAttempts: number = 10, delay: number = 3000): 
 async function main() {
   const mode = getBotMode();
   if (mode !== "polling") {
-    console.warn(
-      `⚠️  BOT_MODE is "${mode}". Set BOT_MODE=polling in .env for local testing.`
+    throw new Error(
+      `BOT_MODE is "${mode}". Refusing to start local polling because it would remove the production Telegram webhook. Set BOT_MODE=polling only for intentional local testing.`
     );
   }
 

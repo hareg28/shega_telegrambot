@@ -140,6 +140,21 @@ Open your bot in Telegram and send `/start`.
 WEBHOOK_URL=https://your-app.vercel.app npm run bot:set-webhook
 ```
 
+For production, configure these environment variables in Vercel before registering the webhook:
+
+```env
+BOT_MODE=webhook
+WEBHOOK_URL=https://your-app.vercel.app
+BOT_TOKEN=...
+WEBHOOK_SECRET=...
+DATABASE_URL=...
+GOOGLE_SERVICE_ACCOUNT_JSON=...
+GOOGLE_SHEET_ID=...
+TELEGRAM_NOTIFICATION_GROUP_ID=-100...
+```
+
+Do not run `npm run bot:polling` on a production machine after the webhook is registered. Local polling intentionally removes the Telegram webhook, so the polling script now refuses to run unless `BOT_MODE=polling` is explicitly set.
+
 5. Run `npm run db:push` against your production database
 
 ## Bot Commands
