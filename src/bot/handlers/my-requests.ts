@@ -40,11 +40,9 @@ async function showFilteredRequests(ctx: Context, options: {
   // Build Prisma where clause
   const where: any = {};
 
-  // REQUESTER: only their own requests. Purchaser/Admin/Viewer: all requests
-  const isRequesterOnly = user.role === "REQUESTER";
-  if (isRequesterOnly) {
-    where.requestedById = user.id;
-  }
+  // "My Requests" is always personal. Administrators and viewers have the
+  // separate "View All Requests" menu for organization-wide tracking.
+  where.requestedById = user.id;
 
   if (options?.status) {
     where.status = Array.isArray(options.status) ? { in: options.status } : options.status;
@@ -101,7 +99,7 @@ async function showFilteredRequests(ctx: Context, options: {
     }
   }
 
-  const heading = isRequesterOnly ? "📄 Your Material Requests" : "📄 All Material Requests";
+  const heading = "📄 Your Material Requests";
   await ctx.reply(`${heading} (${requests.length} found)\n🔍 Filter: ${filterText}\n\nSelect another filter:`, {
     reply_markup: myRequestsFilterKeyboard(),
   });
