@@ -55,9 +55,28 @@ export async function handleViewAllRequests(ctx: Context) {
     return;
   }
 
-  await ctx.reply("📑 Filter requests by status:", {
-    reply_markup: adminFilterKeyboard(),
+  const statusCounts = await prisma.materialRequest.groupBy({
+    by: ["status"],
+    _count: { _all: true },
   });
+  const counts = new Map(statusCounts.map((entry) => [entry.status, entry._count._all]));
+  const pending = (counts.get("PENDING_APPROVAL") ?? 0) + (counts.get("WAITING_FINAL_APPROVAL") ?? 0);
+  const approved = counts.get("APPROVED_FOR_PURCHASING") ?? 0;
+  const completed = counts.get("COMPLETED") ?? 0;
+  const rejected = counts.get("REJECTED") ?? 0;
+  const total = pending + approved + completed + rejected;
+
+  await ctx.reply(
+    `📑 <b>Filter Material Requests</b>\n\n` +
+    `All: <b>${total}</b>\n` +
+    `Pending: <b>${pending}</b> | Approved: <b>${approved}</b>\n` +
+    `Completed: <b>${completed}</b> | Rejected: <b>${rejected}</b>\n\n` +
+    `Select a filter:`,
+    {
+      parse_mode: "HTML",
+    reply_markup: adminFilterKeyboard(),
+    }
+  );
 }
 
 export async function handleAdminFilter(ctx: Context, status: string) {
