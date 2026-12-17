@@ -55,18 +55,36 @@ async function sendMessage(telegramId: bigint | number, text: string, replyMarku
 type GroupMessageDetails = { chatId: string; messageIds: number[] };
 
 async function resolveNotificationGroupChatId(): Promise<bigint | null> {
-  const configured = getNotificationGroupChatId();
-  if (configured) return configured;
+  let candidate = getNotificationGroupChatId();
 
-  const previous = await prisma.activityLog.findFirst({
-    where: { action: "GROUP_STATUS_MESSAGE" },
+  if (!candidate) {
+    const previous = await prisma.activityLog.findFirst({
+      where: { action: "GROUP_STATUS_MESSAGE" },
+      orderBy: { createdAt: "desc" },
+    });
+    const chatId = (previous?.details as GroupMessageDetails | null)?.chatId;
+    if (chatId && /^-?\d+$/.test(chatId)) {
+      candidate = BigInt(chatId);
+    }
+  }
+
+  if (!candidate) return null;
+
+  // If Telegram upgraded the group to a supergroup, follow the recorded migration.
+  const migration = await prisma.activityLog.findFirst({
+    where: {
+      action: "GROUP_CHAT_MIGRATION",
+      entityType: "TelegramGroup",
+      entityId: candidate.toString(),
+    },
     orderBy: { createdAt: "desc" },
   });
-  const chatId = (previous?.details as GroupMessageDetails | null)?.chatId;
-  if (chatId && /^-?\d+$/.test(chatId)) {
-    return BigInt(chatId);
+  const newChatId = (migration?.details as { toChatId?: string } | null)?.toChatId;
+  if (newChatId && /^-?\d+$/.test(newChatId)) {
+    return BigInt(newChatId);
   }
-  return null;
+
+  return candidate;
 }
 
 /**
@@ -119,17 +137,39 @@ async function sendGroupUpdate(entityType: "MaterialRequest" | "PurchaseRequest"
     }
   }
 
+  let activeGroupId = groupId;
   const messageIds: number[] = [];
   for (const message of chunks) {
     try {
-      const sent = await getBot().api.sendMessage(Number(groupId), message, { parse_mode: "HTML" });
+      const sent = await getBot().api.sendMessage(Number(activeGroupId), message, { parse_mode: "HTML" });
       messageIds.push(sent.message_id);
-    } catch (error) {
-      console.error(`Failed to send group update to ${groupId}:`, error);
+    } catch (error: any) {
+      const migratedTo = error?.parameters?.migrate_to_chat_id;
+      if (migratedTo && messageIds.length === 0) {
+        const oldChatIdStr = activeGroupId.toString();
+        activeGroupId = BigInt(migratedTo);
+        await prisma.activityLog.create({
+          data: {
+            action: "GROUP_CHAT_MIGRATION",
+            entityType: "TelegramGroup",
+            entityId: oldChatIdStr,
+            details: { fromChatId: oldChatIdStr, toChatId: activeGroupId.toString() },
+          },
+        }).catch(console.error);
+        try {
+          const sent = await getBot().api.sendMessage(Number(activeGroupId), message, { parse_mode: "HTML" });
+          messageIds.push(sent.message_id);
+          continue;
+        } catch (retryError) {
+          console.error(`Failed to send group update to migrated chat ${activeGroupId}:`, retryError);
+          return;
+        }
+      }
+      console.error(`Failed to send group update to ${activeGroupId}:`, error);
       return;
     }
   }
-  const details: GroupMessageDetails = { chatId: groupId.toString(), messageIds };
+  const details: GroupMessageDetails = { chatId: activeGroupId.toString(), messageIds };
   if (previous) {
     await prisma.activityLog.update({ where: { id: previous.id }, data: { details } });
   } else {
