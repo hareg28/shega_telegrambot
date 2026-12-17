@@ -143,6 +143,10 @@ const PRICE_HISTORY_HEADERS = [
   "Purchaser",
 ];
 
+// Keep request and lookup tabs large enough for ongoing appends. Some sheets
+// have been manually limited to 20 rows, which makes writes beyond that fail.
+const MIN_WORKSHEET_ROWS = 1000;
+
 // ============================================================
 // Helpers
 // ============================================================
@@ -196,6 +200,29 @@ async function ensureWorksheet(sheets: any, title: string, headers: string[]) {
         requestBody: { values: [headers] },
       });
     } else {
+      const existingSheet = spreadsheet.data.sheets?.find(
+        (s: any) => s.properties?.title === title
+      );
+      const currentRowCount = existingSheet?.properties?.gridProperties?.rowCount ?? 0;
+      if (currentRowCount < MIN_WORKSHEET_ROWS && existingSheet?.properties?.sheetId != null) {
+        await sheets.spreadsheets.batchUpdate({
+          spreadsheetId: SHEET_ID,
+          requestBody: {
+            requests: [
+              {
+                updateSheetProperties: {
+                  properties: {
+                    sheetId: existingSheet.properties.sheetId,
+                    gridProperties: { rowCount: MIN_WORKSHEET_ROWS },
+                  },
+                  fields: "gridProperties.rowCount",
+                },
+              },
+            ],
+          },
+        });
+      }
+
       // Sheet exists — keep headers aligned with the current schema.
       const headerRes = await sheets.spreadsheets.values.get({
         spreadsheetId: SHEET_ID,
