@@ -11,12 +11,16 @@ import { decimalToNumber, formatDate, getRequesterDisplayName } from "./calculat
 
 const SCOPES = ["https://www.googleapis.com/auth/spreadsheets"];
 
+let lastSheetsInitError: string | null = null;
+
 // ✅ Supports either key file path or raw JSON string for serverless (Vercel)
 async function getSheetsClient() {
-  const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
-  const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  lastSheetsInitError = null;
+  const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
+  const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
 
   if (!credentialsPath && !credentialsJson) {
+    lastSheetsInitError = "Neither GOOGLE_SERVICE_ACCOUNT_JSON nor GOOGLE_APPLICATION_CREDENTIALS is set in environment variables.";
     console.warn("Google Sheets credentials not configured (GOOGLE_APPLICATION_CREDENTIALS or GOOGLE_SERVICE_ACCOUNT_JSON)");
     return null;
   }
@@ -24,16 +28,31 @@ async function getSheetsClient() {
   try {
     let auth;
     if (credentialsJson) {
-      let credentials = credentialsJson as any;
-      if (typeof credentials === "string") {
-        const trimmed = credentials.trim();
+      let raw = credentialsJson;
+      // Strip accidental surrounding single or double quotes from env var copy-paste
+      if (
+        (raw.startsWith("'") && raw.endsWith("'")) ||
+        (raw.startsWith('"') && raw.endsWith('"'))
+      ) {
+        const inner = raw.slice(1, -1);
+        if (inner.trim().startsWith("{")) {
+          raw = inner;
+        }
+      }
+
+      let credentials: any;
+      try {
+        credentials = JSON.parse(raw);
+      } catch {
         try {
-          credentials = JSON.parse(trimmed);
+          credentials = JSON.parse(Buffer.from(raw, "base64").toString("utf-8"));
         } catch {
+          // Handle raw multiline JSON where newlines inside private_key were pasted literally
+          const normalized = raw.replace(/\r?\n/g, "\\n");
           try {
-            credentials = JSON.parse(Buffer.from(trimmed, "base64").toString("utf-8"));
+            credentials = JSON.parse(normalized);
           } catch {
-            throw new Error("Invalid GOOGLE_SERVICE_ACCOUNT_JSON format. Must be valid JSON.");
+            throw new Error("Invalid GOOGLE_SERVICE_ACCOUNT_JSON format. Must be valid JSON or base64-encoded JSON.");
           }
         }
       }
@@ -44,14 +63,21 @@ async function getSheetsClient() {
         credentials,
         scopes: SCOPES,
       });
-    } else {
+    } else if (credentialsPath) {
+      const fs = await import("fs");
+      if (!fs.existsSync(credentialsPath)) {
+        lastSheetsInitError = `GOOGLE_APPLICATION_CREDENTIALS file not found (${credentialsPath}) and GOOGLE_SERVICE_ACCOUNT_JSON is not set.`;
+        console.warn(lastSheetsInitError);
+        return null;
+      }
       auth = new google.auth.GoogleAuth({
         keyFile: credentialsPath,
         scopes: SCOPES,
       });
     }
     return google.sheets({ version: "v4", auth });
-  } catch (err) {
+  } catch (err: any) {
+    lastSheetsInitError = err?.message || String(err);
     console.error("Failed to initialize Google Sheets client", err);
     return null;
   }
@@ -591,7 +617,7 @@ export async function syncAllMrRowsInOrder(): Promise<number> {
   const sheetId = process.env.GOOGLE_SHEET_ID || SHEET_ID;
   if (!sheetId) throw new Error("GOOGLE_SHEET_ID is not configured in environment variables.");
   const sheets = await getSheetsClient();
-  if (!sheets) throw new Error("Google Sheets client could not be initialized. Please check GOOGLE_SERVICE_ACCOUNT_JSON in environment variables.");
+  if (!sheets) throw new Error(`Google Sheets client could not be initialized. ${lastSheetsInitError || "Please check GOOGLE_SERVICE_ACCOUNT_JSON in environment variables."}`);
 
   await ensureWorksheet(sheets, MR_SHEET, MR_HEADERS);
 
@@ -662,7 +688,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   const sheetId = process.env.GOOGLE_SHEET_ID || SHEET_ID;
   if (!sheetId) throw new Error("GOOGLE_SHEET_ID is not configured in environment variables.");
   const sheets = await getSheetsClient();
-  if (!sheets) throw new Error("Google Sheets client could not be initialized. Please check GOOGLE_SERVICE_ACCOUNT_JSON in environment variables.");
+  if (!sheets) throw new Error(`Google Sheets client could not be initialized. ${lastSheetsInitError || "Please check GOOGLE_SERVICE_ACCOUNT_JSON in environment variables."}`);
 
   await ensureWorksheet(sheets, PR_SHEET, PR_HEADERS);
 
@@ -956,7 +982,7 @@ export async function syncAllProjectsInOrder(): Promise<number> {
   const sheetId = process.env.GOOGLE_SHEET_ID || SHEET_ID;
   if (!sheetId) throw new Error("GOOGLE_SHEET_ID is not configured in environment variables.");
   const sheets = await getSheetsClient();
-  if (!sheets) throw new Error("Google Sheets client could not be initialized. Please check GOOGLE_SERVICE_ACCOUNT_JSON in environment variables.");
+  if (!sheets) throw new Error(`Google Sheets client could not be initialized. ${lastSheetsInitError || "Please check GOOGLE_SERVICE_ACCOUNT_JSON in environment variables."}`);
 
   await ensureWorksheet(sheets, PROJECT_SHEET, PROJECT_HEADERS);
 
@@ -1001,7 +1027,7 @@ export async function syncAllSuppliersInOrder(): Promise<number> {
   const sheetId = process.env.GOOGLE_SHEET_ID || SHEET_ID;
   if (!sheetId) throw new Error("GOOGLE_SHEET_ID is not configured in environment variables.");
   const sheets = await getSheetsClient();
-  if (!sheets) throw new Error("Google Sheets client could not be initialized. Please check GOOGLE_SERVICE_ACCOUNT_JSON in environment variables.");
+  if (!sheets) throw new Error(`Google Sheets client could not be initialized. ${lastSheetsInitError || "Please check GOOGLE_SERVICE_ACCOUNT_JSON in environment variables."}`);
 
   await ensureWorksheet(sheets, SUPPLIER_SHEET, SUPPLIER_HEADERS);
 
