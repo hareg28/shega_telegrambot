@@ -78,14 +78,15 @@ export async function submitMaterialRequest(
 
   await prisma.formDraft.deleteMany({ where: { telegramId } });
 
-  // Sync to Google Sheets Sheet 1 (Material Requests) upon submission
+  // Sync to Google Sheets Sheet 1 (Material Requests) and notify simultaneously
   const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
-  await upsertMaterialRequestRows(mr as any).catch(console.error);
-
-  await notifyMrSubmitted(mr.id);
-  await logActivity("MR_SUBMITTED", "MaterialRequest", mr.id, userId, {
-    mrNumber,
-  });
+  await Promise.allSettled([
+    upsertMaterialRequestRows(mr as any).catch(console.error),
+    notifyMrSubmitted(mr.id).catch(console.error),
+    logActivity("MR_SUBMITTED", "MaterialRequest", mr.id, userId, {
+      mrNumber,
+    }),
+  ]);
 
   return mr;
 }
@@ -114,14 +115,16 @@ export async function approveMaterialRequest(
     },
   });
 
-  await notifyMrApproved(mrId);
+  const [{ upsertMaterialRequestRows }, admin] = await Promise.all([
+    import("@/lib/google-sheets"),
+    prisma.user.findUnique({ where: { id: adminId } }),
+  ]);
 
-  // Sync to Google Sheets Sheet 1 (Material Requests)
-  const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
-  const admin = await prisma.user.findUnique({ where: { id: adminId } });
-  await upsertMaterialRequestRows(updated, { approvedByName: admin?.fullName ?? undefined }).catch(console.error);
-
-  await logActivity("MR_APPROVED", "MaterialRequest", mrId, adminId);
+  await Promise.allSettled([
+    notifyMrApproved(mrId).catch(console.error),
+    upsertMaterialRequestRows(updated, { approvedByName: admin?.fullName ?? undefined }).catch(console.error),
+    logActivity("MR_APPROVED", "MaterialRequest", mrId, adminId),
+  ]);
 
   return updated;
 }
@@ -180,13 +183,12 @@ export async function rejectMaterialRequest(
     },
   });
 
-  await notifyMrRejected(mrId, remarks);
-
-  // Sync rejection to Google Sheets Sheet 1
   const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
-  await upsertMaterialRequestRows(updated, { rejectionReason: remarks ?? "" }).catch(console.error);
-
-  await logActivity("MR_REJECTED", "MaterialRequest", mrId, adminId, { remarks });
+  await Promise.allSettled([
+    notifyMrRejected(mrId, remarks).catch(console.error),
+    upsertMaterialRequestRows(updated, { rejectionReason: remarks ?? "" }).catch(console.error),
+    logActivity("MR_REJECTED", "MaterialRequest", mrId, adminId, { remarks }),
+  ]);
 
   return updated;
 }

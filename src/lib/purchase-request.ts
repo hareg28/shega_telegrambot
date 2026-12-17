@@ -255,14 +255,12 @@ export async function submitPurchaseRequest(
 
   await prisma.formDraft.deleteMany({ where: { telegramId } });
 
-  await notifyPurchaseSubmitted(mr.id, purchase.id);
-  await logActivity("PURCHASE_SUBMITTED", "PurchaseRequest", purchase.id, purchaserId);
-
-  // Sync submitted PR to Google Sheets (as Pending Approval)
   const full = await getPurchaseRequestById(purchase.id);
-  if (full) {
-    await upsertPurchaseRequestRows(full as any).catch(console.error);
-  }
+  await Promise.allSettled([
+    notifyPurchaseSubmitted(mr.id, purchase.id).catch(console.error),
+    full ? upsertPurchaseRequestRows(full as any).catch(console.error) : Promise.resolve(),
+    logActivity("PURCHASE_SUBMITTED", "PurchaseRequest", purchase.id, purchaserId),
+  ]);
 
   return purchase;
 }
@@ -344,24 +342,25 @@ export async function approvePurchaseRequest(
   });
 
   if (completed) {
-    await notifyPurchaseApproved(mr.id, prId);
-    await logActivity("PURCHASE_APPROVED", "PurchaseRequest", prId, adminId);
+    const [updatedMr, admin, { upsertMaterialRequestRows }] = await Promise.all([
+      prisma.materialRequest.findUnique({
+        where: { id: mr.id },
+        include: { items: true, requestedBy: true },
+      }),
+      prisma.user.findUnique({ where: { id: adminId } }),
+      import("@/lib/google-sheets"),
+    ]);
 
-    // Sync to Sheet 2 (Purchase Requests)
-    await upsertPurchaseRequestRows(completed as any).catch(console.error);
-
-    // Also sync MR status update to Sheet 1
-    const updatedMr = await prisma.materialRequest.findUnique({
-      where: { id: mr.id },
-      include: { items: true, requestedBy: true },
-    });
-    if (updatedMr) {
-      const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
-      const admin = await prisma.user.findUnique({ where: { id: adminId } });
-      await upsertMaterialRequestRows(updatedMr as any, {
-        approvedByName: admin?.fullName,
-      }).catch(console.error);
-    }
+    await Promise.allSettled([
+      notifyPurchaseApproved(mr.id, prId).catch(console.error),
+      upsertPurchaseRequestRows(completed as any).catch(console.error),
+      updatedMr
+        ? upsertMaterialRequestRows(updatedMr as any, {
+            approvedByName: admin?.fullName,
+          }).catch(console.error)
+        : Promise.resolve(),
+      logActivity("PURCHASE_APPROVED", "PurchaseRequest", prId, adminId),
+    ]);
   }
 
   return completed;

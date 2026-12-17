@@ -9,6 +9,10 @@ import { createBot } from "@/bot/index";
 import { getBotMode } from "@/lib/config";
 import { getWebhookSecret } from "@/lib/notifications";
 
+export const config = {
+  maxDuration: 60,
+};
+
 let webhookHandler: any = null;
 
 function getCallback() {

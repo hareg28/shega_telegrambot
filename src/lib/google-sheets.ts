@@ -475,10 +475,13 @@ export async function upsertMaterialRequestRows(
 
   try {
     // First, get all existing rows to find which keys already exist
-    const allRowsRes = await sheets.spreadsheets.values.get({
-      spreadsheetId: SHEET_ID,
-      range: `${MR_SHEET}!A:${colLetter(MR_HEADERS.length)}`,
-    });
+    const [allRowsRes, sheetId] = await Promise.all([
+      sheets.spreadsheets.values.get({
+        spreadsheetId: currentSheetId,
+        range: `${MR_SHEET}!A:${colLetter(MR_HEADERS.length)}`,
+      }),
+      getSheetId(sheets, MR_SHEET),
+    ]);
     const allRows = allRowsRes.data.values ?? [];
 
     // Create a map of key to row index
@@ -490,9 +493,6 @@ export async function upsertMaterialRequestRows(
         keyToRowMap.set(key, i + 1); // +1 to convert to 1-based
       }
     }
-
-    // Get sheet ID ONCE
-    const sheetId = await getSheetId(sheets, MR_SHEET);
 
     // Determine next available row (if needed)
     let nextRow = allRows.length + 1; // 1-based
@@ -554,7 +554,7 @@ export async function upsertMaterialRequestRows(
     // Execute batch update if there are requests
     if (requests.length > 0 && sheetId !== null) {
       await sheets.spreadsheets.batchUpdate({
-        spreadsheetId: SHEET_ID,
+        spreadsheetId: currentSheetId,
         requestBody: { requests },
       });
     }
@@ -807,7 +807,7 @@ export async function upsertPurchaseRequestRows(
       const startRow = await getNextEmptyRow(sheets, PR_SHEET);
       const endRow = startRow + rows.length - 1;
       await sheets.spreadsheets.values.update({
-        spreadsheetId: SHEET_ID,
+        spreadsheetId: currentSheetId,
         range: `${PR_SHEET}!A${startRow}:${colLetter(PR_HEADERS.length)}${endRow}`,
         valueInputOption: "USER_ENTERED",
         requestBody: { values: rows },

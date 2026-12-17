@@ -54,14 +54,32 @@ async function sendMessage(telegramId: bigint | number, text: string, replyMarku
 
 type GroupMessageDetails = { chatId: string; messageIds: number[] };
 
+async function resolveNotificationGroupChatId(): Promise<bigint | null> {
+  const configured = getNotificationGroupChatId();
+  if (configured) return configured;
+
+  const previous = await prisma.activityLog.findFirst({
+    where: { action: "GROUP_STATUS_MESSAGE" },
+    orderBy: { createdAt: "desc" },
+  });
+  const chatId = (previous?.details as GroupMessageDetails | null)?.chatId;
+  if (chatId && /^-?\d+$/.test(chatId)) {
+    return BigInt(chatId);
+  }
+  return null;
+}
+
 /**
  * Posts the initial group status and edits that same Telegram message as the
  * request progresses. The mapping is stored in ActivityLog so it survives a
  * bot restart without a new database table.
  */
 async function sendGroupUpdate(entityType: "MaterialRequest" | "PurchaseRequest", entityId: string, text: string) {
-  const groupId = getNotificationGroupChatId();
-  if (!groupId) return;
+  const groupId = await resolveNotificationGroupChatId();
+  if (!groupId) {
+    console.warn(`Group notification skipped for ${entityType} ${entityId}: TELEGRAM_NOTIFICATION_GROUP_ID is not configured`);
+    return;
+  }
   // Telegram caps a message at 4,096 characters. Split between complete lines so
   // large requests retain all item details and valid HTML formatting.
   const lines = text.split("\n");
@@ -218,10 +236,10 @@ export async function notifyMrSubmitted(mrId: string) {
     .text("✅ Approve MR", `mr_approve:${mrId}`)
     .text("❌ Reject MR", `mr_reject:${mrId}`);
 
-  for (const adminId of adminIds) {
-    await sendMessage(adminId, adminMsg, inlineKb);
-  }
-  await sendGroupUpdate("MaterialRequest", mr.id, `🔔 <b>Material Request Pending Approval</b>\n\n${summary}`);
+  await Promise.allSettled([
+    ...Array.from(adminIds).map((adminId) => sendMessage(adminId, adminMsg, inlineKb)),
+    sendGroupUpdate("MaterialRequest", mr.id, `🔔 <b>Material Request Pending Approval</b>\n\n${summary}`),
+  ]);
 }
 
 export async function notifyMrApproved(mrId: string) {
@@ -254,15 +272,17 @@ export async function notifyMrApproved(mrId: string) {
   const msg = `🛒 <b>New Approved Material Request</b>\n\n${summary}\n\nClick the button below to start purchasing directly:`;
   const inlineKb = new InlineKeyboard().text("🛒 Start Purchase", `purchase_start:${mr.id}`);
 
-  for (const recipient of recipientMap.values()) {
-    await sendMessage(recipient.telegramId, msg, inlineKb);
-    await createNotification(
-      recipient.id,
-      `New approved MR ${mr.mrNumber} ready for purchasing`,
-      mrId
-    );
-  }
-  await sendGroupUpdate("MaterialRequest", mr.id, `✅ <b>Material Request Approved</b>\n\n${summary}`);
+  await Promise.allSettled([
+    ...Array.from(recipientMap.values()).map(async (recipient) => {
+      await sendMessage(recipient.telegramId, msg, inlineKb);
+      await createNotification(
+        recipient.id,
+        `New approved MR ${mr.mrNumber} ready for purchasing`,
+        mrId
+      );
+    }),
+    sendGroupUpdate("MaterialRequest", mr.id, `✅ <b>Material Request Approved</b>\n\n${summary}`),
+  ]);
 }
 
 export async function notifyMrRejected(mrId: string, remarks?: string) {
@@ -354,10 +374,10 @@ export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
     .text("✅ Approve PR", `pr_approve:${pr.id}`)
     .text("❌ Reject PR", `pr_reject:${pr.id}`);
 
-  for (const adminId of adminIds) {
-    await sendMessage(adminId, adminMsg, inlineKb);
-  }
-  await sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "🔔 <b>Purchase Request Pending Approval</b>"));
+  await Promise.allSettled([
+    ...Array.from(adminIds).map((adminId) => sendMessage(adminId, adminMsg, inlineKb)),
+    sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "🔔 <b>Purchase Request Pending Approval</b>")),
+  ]);
 }
 
 export async function notifyPurchaseApproved(mrId: string, prId: string) {
@@ -415,24 +435,22 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
 
   const msg = `✅ <b>Purchase Completed</b>\n\n${summary}\n\nRecorded in the system and Google Sheets.`;
 
-  await sendMessage(mr.requestedBy.telegramId, msg);
-  await createNotification(
-    mr.requestedById,
-    `Purchase completed for ${mr.mrNumber} (PR: ${pr.prNumber})`,
-    mrId
-  );
-
-  await sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "✅ <b>Purchase Request Approved</b>"));
-
-  await sendMessage(pr.purchaser.telegramId, msg);
-  await createNotification(
-    pr.purchaserId,
-    `Purchase approved for ${mr.mrNumber} (PR: ${pr.prNumber})`,
-    mrId
-  );
-
-  // Send to Finance team for payment
-  await notifyFinancePurchaseApproved(mrId, prId).catch(console.error);
+  await Promise.allSettled([
+    sendMessage(mr.requestedBy.telegramId, msg),
+    createNotification(
+      mr.requestedById,
+      `Purchase completed for ${mr.mrNumber} (PR: ${pr.prNumber})`,
+      mrId
+    ),
+    sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "✅ <b>Purchase Request Approved</b>")),
+    sendMessage(pr.purchaser.telegramId, msg),
+    createNotification(
+      pr.purchaserId,
+      `Purchase approved for ${mr.mrNumber} (PR: ${pr.prNumber})`,
+      mrId
+    ),
+    notifyFinancePurchaseApproved(mrId, prId),
+  ]);
 }
 
 export async function notifyFinancePurchaseApproved(mrId: string, prId: string) {
