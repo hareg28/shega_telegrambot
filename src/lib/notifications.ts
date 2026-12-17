@@ -196,17 +196,20 @@ async function createNotification(
   });
 }
 
-function formatMrSummaryHtml(mr: {
-  mrNumber: string;
-  projectName: string;
-  projectType?: string | null;
-  requestDate: Date;
-  status: string;
-  requesterName?: string | null;
-  requestedBy: { fullName: string };
-  boq?: string | null;
-  items: { itemName: string; quantity: unknown; unit: string }[];
-}) {
+function formatMrSummaryHtml(
+  mr: {
+    mrNumber: string;
+    projectName: string;
+    projectType?: string | null;
+    requestDate: Date;
+    status: string;
+    requesterName?: string | null;
+    requestedBy: { fullName: string };
+    boq?: string | null;
+    items: { itemName: string; quantity: unknown; unit: string }[];
+  },
+  decision?: { label: "Approved By" | "Rejected By"; name?: string | null }
+) {
   const company = getCompanyName();
   const boqName = mr.boq?.trim() || "Material List";
   const requester = getRequesterDisplayName(mr);
@@ -225,6 +228,9 @@ function formatMrSummaryHtml(mr: {
   });
 
   text += `\n📌 Status: <b>${esc(statusLabel(mr.status))}</b>`;
+  if (decision?.name) {
+    text += `\n👤 ${decision.label}: <b>${esc(decision.name)}</b>`;
+  }
   return text;
 }
 
@@ -232,11 +238,15 @@ function formatPurchaseStatusDetails(
   mr: any,
   pr: any,
   heading: string,
-  remarks?: string
+  remarks?: string,
+  decision?: { label: "Approved By" | "Rejected By"; name?: string | null }
 ): string {
   let text = `${heading}\n\n`;
   text += `<b>${esc(getCompanyName())}</b>\n\n`;
   text += `📌 Status: <b>${esc(statusLabel(pr.status))}</b>\n`;
+  if (decision?.name) {
+    text += `👤 ${decision.label}: <b>${esc(decision.name)}</b>\n`;
+  }
   text += `📅 Date: <b>${formatDate(pr.createdAt)}</b>\n`;
   text += `📄 MR No.: <b>${esc(mr.mrNumber)}</b>\n`;
   text += `📄 PR No.: <b>${esc(pr.prNumber)}</b>\n`;
@@ -292,11 +302,21 @@ export async function notifyMrSubmitted(mrId: string) {
 export async function notifyMrApproved(mrId: string) {
   const mr = await prisma.materialRequest.findUnique({
     where: { id: mrId },
-    include: { items: true, requestedBy: true },
+    include: {
+      items: true,
+      requestedBy: true,
+      approvalHistory: {
+        where: { action: "MR_APPROVED" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: { performedBy: true },
+      },
+    },
   });
   if (!mr) return;
 
-  const summary = formatMrSummaryHtml(mr);
+  const approvedByName = mr.approvalHistory[0]?.performedBy?.fullName;
+  const summary = formatMrSummaryHtml(mr, approvedByName ? { label: "Approved By", name: approvedByName } : undefined);
 
   await sendMessage(
     mr.requestedBy.telegramId,
@@ -335,11 +355,21 @@ export async function notifyMrApproved(mrId: string) {
 export async function notifyMrRejected(mrId: string, remarks?: string) {
   const mr = await prisma.materialRequest.findUnique({
     where: { id: mrId },
-    include: { items: true, requestedBy: true },
+    include: {
+      items: true,
+      requestedBy: true,
+      approvalHistory: {
+        where: { action: "MR_REJECTED" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: { performedBy: true },
+      },
+    },
   });
   if (!mr) return;
 
-  const summary = formatMrSummaryHtml(mr);
+  const rejectedByName = mr.approvalHistory[0]?.performedBy?.fullName;
+  const summary = formatMrSummaryHtml(mr, rejectedByName ? { label: "Rejected By", name: rejectedByName } : undefined);
   let msg = `❌ <b>Material Request Rejected</b>\n\n${summary}`;
   if (remarks) msg += `\n\n📝 Reason: <b>${esc(remarks)}</b>`;
 
@@ -489,7 +519,17 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
       `Purchase completed for ${mr.mrNumber} (PR: ${pr.prNumber})`,
       mrId
     ),
-    sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "✅ <b>Purchase Request Approved</b>")),
+    sendGroupUpdate(
+      "PurchaseRequest",
+      pr.id,
+      formatPurchaseStatusDetails(
+        mr,
+        pr,
+        "✅ <b>Purchase Request Approved</b>",
+        undefined,
+        pr.approvedBy?.fullName ? { label: "Approved By", name: pr.approvedBy.fullName } : undefined
+      )
+    ),
     sendMessage(pr.purchaser.telegramId, msg),
     createNotification(
       pr.purchaserId,
@@ -629,12 +669,23 @@ export async function notifyPurchaseRejected(mrId: string, prId: string, remarks
   });
   const pr = await prisma.purchaseRequest.findUnique({
     where: { id: prId },
-    include: { purchaser: true, items: true },
+    include: {
+      purchaser: true,
+      items: true,
+      approvalHistory: {
+        where: { action: "PURCHASE_REJECTED" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: { performedBy: true },
+      },
+    },
   });
   if (!mr || !pr) return;
 
+  const rejectedByName = pr.approvalHistory[0]?.performedBy?.fullName;
   let msg = `❌ <b>Purchase Request Rejected</b>\n\n`;
   msg += `<b>${esc(mr.projectName)}</b> (MR: <b>${esc(cleanMrNumber(mr.mrNumber))}</b> | PR: <b>${esc(cleanPrNumber(pr.prNumber))}</b>)`;
+  if (rejectedByName) msg += `\n👤 Rejected By: <b>${esc(rejectedByName)}</b>`;
   if (remarks) msg += `\n\n📝 Reason: <b>${esc(remarks)}</b>`;
   msg += `\n\nYou can revise and resubmit from <b>New Purchase Request</b>.`;
 
@@ -644,7 +695,17 @@ export async function notifyPurchaseRejected(mrId: string, prId: string, remarks
     `Purchase ${pr.prNumber} rejected for ${mr.mrNumber}`,
     mrId
   );
-  await sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "❌ <b>Purchase Request Rejected</b>", remarks));
+  await sendGroupUpdate(
+    "PurchaseRequest",
+    pr.id,
+    formatPurchaseStatusDetails(
+      mr,
+      pr,
+      "❌ <b>Purchase Request Rejected</b>",
+      remarks,
+      rejectedByName ? { label: "Rejected By", name: rejectedByName } : undefined
+    )
+  );
 }
 
 export function getWebhookSecret(): string | undefined {
@@ -662,25 +723,60 @@ export async function syncEntityToGroup(entityType: "MaterialRequest" | "Purchas
   if (entityType === "MaterialRequest") {
     const mr = await prisma.materialRequest.findUnique({
       where: { id: entityId },
-      include: { items: true, requestedBy: true },
+      include: {
+        items: true,
+        requestedBy: true,
+        approvalHistory: {
+          where: { action: { in: ["MR_APPROVED", "MR_REJECTED"] } },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          include: { performedBy: true },
+        },
+      },
     });
     if (!mr) return;
-    const summary = formatMrSummaryHtml(mr);
+    const latestAction = mr.approvalHistory[0];
+    const decision =
+      mr.status === "REJECTED" && latestAction?.action === "MR_REJECTED"
+        ? { label: "Rejected By" as const, name: latestAction.performedBy?.fullName }
+        : mr.status !== "PENDING_APPROVAL" && latestAction?.action === "MR_APPROVED"
+          ? { label: "Approved By" as const, name: latestAction.performedBy?.fullName }
+          : undefined;
+    const summary = formatMrSummaryHtml(mr, decision);
     const heading =
       mr.status === "APPROVED_FOR_PURCHASING" || mr.status === "WAITING_FINAL_APPROVAL" || mr.status === "COMPLETED"
         ? "✅ <b>Material Request Approved</b>"
         : mr.status === "REJECTED"
           ? "❌ <b>Material Request Rejected</b>"
           : "🔔 <b>Material Request Pending Approval</b>";
-    await sendGroupUpdate("MaterialRequest", mr.id, `${heading}\n\n${summary}`);
+    const fullText = `${heading}\n\n${summary}`;
+    await sendGroupUpdate("MaterialRequest", mr.id, fullText);
     return;
   }
 
   const pr = await prisma.purchaseRequest.findUnique({
     where: { id: entityId },
-    include: { purchaser: true, items: true, materialRequest: { include: { requestedBy: true, items: true } } },
+    include: {
+      purchaser: true,
+      approvedBy: true,
+      items: true,
+      materialRequest: { include: { requestedBy: true, items: true } },
+      approvalHistory: {
+        where: { action: { in: ["PURCHASE_APPROVED", "PURCHASE_REJECTED"] } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: { performedBy: true },
+      },
+    },
   });
   if (!pr || !pr.materialRequest) return;
+  const latestAction = pr.approvalHistory[0];
+  const decision =
+    pr.status === "REJECTED"
+      ? { label: "Rejected By" as const, name: latestAction?.performedBy?.fullName }
+      : pr.status === "APPROVED" || pr.status === "ORDERED" || pr.status === "COMPLETED"
+        ? { label: "Approved By" as const, name: pr.approvedBy?.fullName ?? latestAction?.performedBy?.fullName }
+        : undefined;
   const heading =
     pr.status === "APPROVED" || pr.status === "ORDERED" || pr.status === "COMPLETED"
       ? "✅ <b>Purchase Request Approved</b>"
@@ -690,7 +786,7 @@ export async function syncEntityToGroup(entityType: "MaterialRequest" | "Purchas
   await sendGroupUpdate(
     "PurchaseRequest",
     pr.id,
-    formatPurchaseStatusDetails(pr.materialRequest, pr, heading, pr.rejectionReason ?? undefined)
+    formatPurchaseStatusDetails(pr.materialRequest, pr, heading, pr.rejectionReason ?? undefined, decision)
   );
 }
 
