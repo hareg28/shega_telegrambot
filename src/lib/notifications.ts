@@ -131,9 +131,16 @@ async function sendGroupUpdate(entityType: "MaterialRequest" | "PurchaseRequest"
       ));
       return;
     } catch (error: any) {
+      const errText = String(error?.description ?? error?.message ?? error);
       // "message is not modified" already means the saved status is correct.
-      if (String(error?.description ?? error?.message ?? error).includes("message is not modified")) return;
-      console.error("Failed to update group status message; posting a replacement:", error);
+      if (errText.includes("message is not modified")) return;
+      // Do not post a duplicate if Telegram rate-limited or transiently errored;
+      // only post a replacement if the original message was deleted/not found.
+      if (!errText.includes("message to edit not found") && !errText.includes("MESSAGE_ID_INVALID")) {
+        console.error("Failed to edit group status message in place:", error);
+        return;
+      }
+      console.warn("Original group message no longer exists; posting a replacement:", errText);
     }
   }
 
@@ -649,6 +656,42 @@ export function getWebhookUrl(): string {
   if (!base) throw new Error("WEBHOOK_URL or VERCEL_URL must be set");
   const url = base.startsWith("http") ? base : `https://${base}`;
   return `${url.replace(/\/$/, "")}/api/webhook`;
+}
+
+export async function syncEntityToGroup(entityType: "MaterialRequest" | "PurchaseRequest", entityId: string) {
+  if (entityType === "MaterialRequest") {
+    const mr = await prisma.materialRequest.findUnique({
+      where: { id: entityId },
+      include: { items: true, requestedBy: true },
+    });
+    if (!mr) return;
+    const summary = formatMrSummaryHtml(mr);
+    const heading =
+      mr.status === "APPROVED_FOR_PURCHASING" || mr.status === "WAITING_FINAL_APPROVAL" || mr.status === "COMPLETED"
+        ? "✅ <b>Material Request Approved</b>"
+        : mr.status === "REJECTED"
+          ? "❌ <b>Material Request Rejected</b>"
+          : "🔔 <b>Material Request Pending Approval</b>";
+    await sendGroupUpdate("MaterialRequest", mr.id, `${heading}\n\n${summary}`);
+    return;
+  }
+
+  const pr = await prisma.purchaseRequest.findUnique({
+    where: { id: entityId },
+    include: { purchaser: true, items: true, materialRequest: { include: { requestedBy: true, items: true } } },
+  });
+  if (!pr || !pr.materialRequest) return;
+  const heading =
+    pr.status === "APPROVED" || pr.status === "ORDERED" || pr.status === "COMPLETED"
+      ? "✅ <b>Purchase Request Approved</b>"
+      : pr.status === "REJECTED"
+        ? "❌ <b>Purchase Request Rejected</b>"
+        : "🔔 <b>Purchase Request Pending Approval</b>";
+  await sendGroupUpdate(
+    "PurchaseRequest",
+    pr.id,
+    formatPurchaseStatusDetails(pr.materialRequest, pr, heading, pr.rejectionReason ?? undefined)
+  );
 }
 
 export { getCompanyName } from "./config";
