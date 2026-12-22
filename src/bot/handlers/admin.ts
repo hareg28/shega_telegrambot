@@ -13,6 +13,8 @@ import {
   getMaterialRequestById,
   getReportData,
   hasRemainingItems,
+  returnMaterialRequestForEdit,
+  voidMaterialRequest,
 } from "@/lib/material-request";
 import {
   approvePurchaseRequest,
@@ -64,13 +66,16 @@ export async function handleViewAllRequests(ctx: Context) {
   const approved = counts.get("APPROVED_FOR_PURCHASING") ?? 0;
   const completed = counts.get("COMPLETED") ?? 0;
   const rejected = counts.get("REJECTED") ?? 0;
-  const total = pending + approved + completed + rejected;
+  const returned = counts.get("RETURNED_FOR_EDIT") ?? 0;
+  const voided = counts.get("VOIDED") ?? 0;
+  const total = pending + approved + completed + rejected + returned + voided;
 
   await ctx.reply(
     `📑 <b>Filter Material Requests</b>\n\n` +
     `All: <b>${total}</b>\n` +
     `Pending: <b>${pending}</b> | Approved: <b>${approved}</b>\n` +
-    `Completed: <b>${completed}</b> | Rejected: <b>${rejected}</b>\n\n` +
+    `Completed: <b>${completed}</b> | Rejected: <b>${rejected}</b>\n` +
+    `Returned for Edit: <b>${returned}</b> | Voided: <b>${voided}</b>\n\n` +
     `Select a filter:`,
     {
       parse_mode: "HTML",
@@ -466,6 +471,54 @@ export async function handleMrRejectCallback(ctx: Context, mrId: string) {
           ? "❌ Please send /start first, then try again."
           : "❌ Failed to reject. Please try again.";
     await ctx.reply(message);
+  }
+}
+
+export async function handleMrReturnEditCallback(ctx: Context, mrId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  await requireAdministrator(BigInt(from.id));
+  await ctx.answerCallbackQuery();
+  await ctx.reply("Return this approved request to the requester for editing unpurchased materials?", {
+    reply_markup: confirmKeyboard("mr_return_edit", mrId),
+  });
+}
+
+export async function handleMrVoidCallback(ctx: Context, mrId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  await requireAdministrator(BigInt(from.id));
+  await ctx.answerCallbackQuery();
+  await ctx.reply("Void this approved request? The requester will be notified and can submit a new request.", {
+    reply_markup: confirmKeyboard("mr_void", mrId),
+  });
+}
+
+export async function handleMrReturnEditConfirm(ctx: Context, mrId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const admin = await requireAdministrator(BigInt(from.id));
+  try {
+    const mr = await returnMaterialRequestForEdit(mrId, admin.id);
+    await ctx.answerCallbackQuery({ text: "Returned for editing" }).catch(() => {});
+    await ctx.reply(`✏️ MR <b>${esc(mr.mrNumber)}</b> was returned to the requester for editing unpurchased materials.`, { parse_mode: "HTML", reply_markup: mainMenuKeyboard(admin) });
+  } catch (err: any) {
+    await ctx.answerCallbackQuery({ text: "Could not return request" }).catch(() => {});
+    await ctx.reply(err.message === "NO_REMAINING_ITEMS" ? "❌ No unpurchased materials remain to edit." : "❌ This request is no longer approved for purchasing.");
+  }
+}
+
+export async function handleMrVoidConfirm(ctx: Context, mrId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const admin = await requireAdministrator(BigInt(from.id));
+  try {
+    const mr = await voidMaterialRequest(mrId, admin.id);
+    await ctx.answerCallbackQuery({ text: "Request voided" }).catch(() => {});
+    await ctx.reply(`🚫 MR <b>${esc(mr.mrNumber)}</b> was voided and the requester was notified.`, { parse_mode: "HTML", reply_markup: mainMenuKeyboard(admin) });
+  } catch (err: any) {
+    await ctx.answerCallbackQuery({ text: "Could not void request" }).catch(() => {});
+    await ctx.reply(err.message === "HAS_PURCHASES" ? "❌ This request has purchased materials and cannot be voided." : "❌ This request is no longer approved for purchasing.");
   }
 }
 

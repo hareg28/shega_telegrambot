@@ -30,6 +30,7 @@ export function getRequesterDisplayName(mr: {
 export interface DraftData {
   flowType?: "mr" | "purchase" | "supplier" | "finance";
   materialRequestId?: string;
+  _editingMrId?: string;
   mrNumber?: string;
   projectName?: string;
   projectId?: string;
@@ -264,6 +265,10 @@ export function statusLabel(status: string): string {
       return "Completed";
     case "REJECTED":
       return "Rejected";
+    case "RETURNED_FOR_EDIT":
+      return "Returned for Edit";
+    case "VOIDED":
+      return "Voided";
     default:
       return status;
   }

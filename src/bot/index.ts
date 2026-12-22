@@ -15,6 +15,10 @@ import {
   handleMrApproveCallback,
   handleMrRejectCallback,
   handleMrApproveConfirm,
+  handleMrReturnEditCallback,
+  handleMrReturnEditConfirm,
+  handleMrVoidCallback,
+  handleMrVoidConfirm,
   handlePurchaseApproveCallback,
   handlePurchaseRejectCallback,
   handlePurchaseApproveConfirm,
@@ -72,6 +76,7 @@ import {
   showItemsMenu,
   handleSelectProjectCallback,
   handleSelectBoqCallback,
+  handleEditReturnedMr,
 } from "./handlers/mr-form";
 import {
   handleApprovedRequests,
@@ -367,6 +372,26 @@ export function createBot(): Bot {
     }
     if (data.startsWith("mr_approve_confirm:")) {
       await handleMrApproveConfirm(ctx, data.replace("mr_approve_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("mr_return_edit_confirm:")) {
+      await handleMrReturnEditConfirm(ctx, data.replace("mr_return_edit_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("mr_return_edit:")) {
+      await handleMrReturnEditCallback(ctx, data.replace("mr_return_edit:", ""));
+      return;
+    }
+    if (data.startsWith("mr_void_confirm:")) {
+      await handleMrVoidConfirm(ctx, data.replace("mr_void_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("mr_void:")) {
+      await handleMrVoidCallback(ctx, data.replace("mr_void:", ""));
+      return;
+    }
+    if (data.startsWith("mr_edit_returned:")) {
+      await handleEditReturnedMr(ctx, data.replace("mr_edit_returned:", ""));
       return;
     }
     if (data.startsWith("mr_approve:")) {

@@ -2,7 +2,7 @@ import type { Context } from "grammy";
 import prisma from "@/lib/prisma";
 import { requireUser, hasRole } from "@/lib/auth";
 import { parseNumberInput, validateUnit, type DraftData, type MaterialDraftItem } from "@/lib/calculations";
-import { submitMaterialRequest } from "@/lib/material-request";
+import { submitMaterialRequest, resubmitReturnedMaterialRequest } from "@/lib/material-request";
 import {
   getDraft,
   upsertDraft,
@@ -651,6 +651,51 @@ export async function handleResumeMrDraft(ctx: Context) {
   });
 }
 
+export async function handleEditReturnedMr(ctx: Context, mrId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  const mr = await prisma.materialRequest.findUnique({
+    where: { id: mrId },
+    include: { items: { orderBy: { sortOrder: "asc" }, include: { purchaseItems: { include: { purchase: true } } } } },
+  });
+  if (!mr || mr.requestedById !== user.id || mr.status !== "RETURNED_FOR_EDIT") {
+    await ctx.answerCallbackQuery({ text: "This request is not available for editing" }).catch(() => {});
+    return;
+  }
+  const editableItems: MaterialDraftItem[] = mr.items
+    .filter((item) => {
+      const purchased = item.purchaseItems.filter((pi) => pi.purchase?.status !== "REJECTED").reduce((sum, pi) => sum + Number(pi.quantity), 0);
+      return purchased === 0;
+    })
+    .map((item) => {
+      const match = item.itemName.match(/^\[([^\]]+)\]\s*(.*)$/);
+      return {
+        itemName: match ? match[2].trim() : item.itemName,
+        quantity: Number(item.quantity),
+        unit: item.unit,
+        boqSection: match?.[1] ?? undefined,
+      };
+    });
+  if (!editableItems.length) {
+    await ctx.answerCallbackQuery({ text: "There are no unpurchased materials to edit" }).catch(() => {});
+    return;
+  }
+  await upsertDraft(BigInt(from.id), "review", {
+    flowType: "mr",
+    _editingMrId: mr.id,
+    projectId: mr.projectId,
+    projectName: mr.projectName,
+    projectType: mr.projectType ?? undefined,
+    boq: mr.boq ?? undefined,
+    requestedBy: mr.requesterName ?? user.fullName,
+    items: editableItems,
+  }, user.id, "mr");
+  await ctx.answerCallbackQuery();
+  const draft = await getDraft(BigInt(from.id));
+  await ctx.reply(formatMrDraftReview(getDraftData(draft)), { parse_mode: "HTML", reply_markup: mrReviewKeyboard() });
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Item field handlers
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1277,9 +1322,11 @@ async function handleSubmit(ctx: Context, data: DraftData): Promise<boolean> {
   const user = await requireUser(BigInt(from.id));
 
   try {
-    const mr = await submitMaterialRequest(user.id, BigInt(from.id), data);
+    const mr = data._editingMrId
+      ? await resubmitReturnedMaterialRequest(user.id, BigInt(from.id), data)
+      : await submitMaterialRequest(user.id, BigInt(from.id), data);
     await ctx.reply(
-      `✅ *Material Request Submitted!*\n\nMR Number: *${mr.mrNumber}*\nStatus: Pending Approval\n\nAdministrator has been notified.`,
+      `✅ *Material Request ${data._editingMrId ? "Updated and Resubmitted" : "Submitted"}!*\n\nMR Number: *${mr.mrNumber}*\nStatus: Pending Approval\n\nAdministrator has been notified.`,
       {
         parse_mode: "Markdown",
         reply_markup: mainMenuKeyboard(user),

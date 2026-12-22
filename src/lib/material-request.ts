@@ -8,6 +8,8 @@ import {
   notifyMrSubmitted,
   notifyMrApproved,
   notifyMrRejected,
+  notifyMrReturnedForEdit,
+  notifyMrVoided,
 } from "@/lib/notifications";
 import { logActivity } from "@/lib/activity-log";
 import type { RequestStatus } from "@prisma/client";
@@ -91,6 +93,59 @@ export async function submitMaterialRequest(
   return mr;
 }
 
+export async function resubmitReturnedMaterialRequest(userId: string, telegramId: bigint, data: DraftData) {
+  const mrId = data._editingMrId;
+  if (!mrId) throw new Error("INVALID_EDIT");
+  const items = (data.items ?? []) as MaterialDraftItem[];
+  if (!items.length) throw new Error("NO_ITEMS");
+  const mr = await prisma.materialRequest.findUnique({
+    where: { id: mrId },
+    include: { items: { include: { purchaseItems: { include: { purchase: true } } } } },
+  });
+  if (!mr || mr.requestedById !== userId || mr.status !== "RETURNED_FOR_EDIT") throw new Error("INVALID_EDIT");
+  const editable = mr.items.filter((item) => getItemFulfillment(item).purchasedQty === 0);
+  const nextSort = mr.items.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1;
+  const project = await prisma.project.findFirst({ where: { name: { equals: data.projectName?.trim() ?? mr.projectName, mode: "insensitive" } } });
+  if (!project) throw new Error("INVALID_PROJECT");
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.purchaseRequestItem.updateMany({
+      where: { materialRequestItemId: { in: editable.map((item) => item.id) } },
+      data: { materialRequestItemId: null },
+    });
+    await tx.materialRequestItem.deleteMany({ where: { id: { in: editable.map((item) => item.id) } } });
+    await tx.materialRequest.update({
+      where: { id: mrId },
+      data: {
+        projectId: project.id,
+        projectName: project.name,
+        projectType: data.projectType?.trim() || null,
+        boq: data.boq?.trim() || null,
+        status: "PENDING_APPROVAL",
+        items: {
+          create: items.map((item, index) => ({
+            lineId: `${mr.mrNumber}/${String(nextSort + index + 1).padStart(3, "0")}`,
+            itemName: item.itemName.startsWith("[") ? item.itemName : `${item.boqSection ? `[${item.boqSection}] ` : ""}${item.itemName}`,
+            quantity: item.quantity,
+            unit: item.unit,
+            sortOrder: nextSort + index,
+          })),
+        },
+      },
+    });
+    await tx.approvalHistory.create({ data: { materialRequestId: mrId, action: "MR_SUBMITTED", performedById: userId } });
+    return tx.materialRequest.findUniqueOrThrow({ where: { id: mrId }, include: { items: true, requestedBy: true } });
+  });
+  await prisma.formDraft.deleteMany({ where: { telegramId } });
+  const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
+  await Promise.allSettled([
+    upsertMaterialRequestRows(updated as any).catch(console.error),
+    notifyMrSubmitted(mrId).catch(console.error),
+    logActivity("MR_RESUBMITTED", "MaterialRequest", mrId, userId),
+  ]);
+  return updated;
+}
+
 export async function approveMaterialRequest(
   mrId: string,
   adminId: string,
@@ -156,6 +211,37 @@ export async function reopenMaterialRequest(
   await upsertMaterialRequestRows(updated).catch(console.error);
 
   await logActivity("MR_REOPENED", "MaterialRequest", mrId, adminId);
+  return updated;
+}
+
+export async function returnMaterialRequestForEdit(mrId: string, adminId: string) {
+  const mr = await prisma.materialRequest.findUnique({
+    where: { id: mrId },
+    include: { items: { include: { purchaseItems: { include: { purchase: true } } } } },
+  });
+  if (!mr || mr.status !== "APPROVED_FOR_PURCHASING") throw new Error("INVALID_STATUS");
+  if (!mr.items.some((item) => getItemFulfillment(item).remainingQty > 0)) throw new Error("NO_REMAINING_ITEMS");
+  const updated = await prisma.materialRequest.update({ where: { id: mrId }, data: { status: "RETURNED_FOR_EDIT" }, include: { items: true, requestedBy: true } });
+  await logActivity("MR_RETURNED_FOR_EDIT", "MaterialRequest", mrId, adminId);
+  await notifyMrReturnedForEdit(mrId).catch(console.error);
+  const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
+  await upsertMaterialRequestRows(updated).catch(console.error);
+  return updated;
+}
+
+export async function voidMaterialRequest(mrId: string, adminId: string) {
+  const mr = await prisma.materialRequest.findUnique({
+    where: { id: mrId },
+    include: { items: { include: { purchaseItems: { include: { purchase: true } } } } },
+  });
+  if (!mr || mr.status !== "APPROVED_FOR_PURCHASING") throw new Error("INVALID_STATUS");
+  const hasPurchases = mr.items.some((item) => getItemFulfillment(item).purchasedQty > 0);
+  if (hasPurchases) throw new Error("HAS_PURCHASES");
+  const updated = await prisma.materialRequest.update({ where: { id: mrId }, data: { status: "VOIDED" }, include: { items: true, requestedBy: true } });
+  await logActivity("MR_VOIDED", "MaterialRequest", mrId, adminId);
+  await notifyMrVoided(mrId).catch(console.error);
+  const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
+  await upsertMaterialRequestRows(updated).catch(console.error);
   return updated;
 }
 

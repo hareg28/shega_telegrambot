@@ -13,6 +13,7 @@ function myRequestsFilterKeyboard() {
     .row()
     .text("📅 This Month", "myreq_filter:month")
     .text("⏳ Pending", "myreq_filter:pending")
+    .text("✏️ Needs Edit", "myreq_filter:returned")
     .row()
     .text("🛒 Approved", "myreq_filter:approved")
     .text("✅ Completed", "myreq_filter:completed")
@@ -82,7 +83,9 @@ async function showFilteredRequests(ctx: Context, options: {
       WAITING_FINAL_APPROVAL: "Waiting Final Approval",
       APPROVED_FOR_PURCHASING: "Approved for Purchasing",
       COMPLETED: "Completed",
-      REJECTED: "Rejected"
+      REJECTED: "Rejected",
+      RETURNED_FOR_EDIT: "Returned for Edit",
+      VOIDED: "Voided"
     };
     if (Array.isArray(options.status)) {
       const isPendingFilter = options.status.includes("PENDING_APPROVAL") && options.status.includes("WAITING_FINAL_APPROVAL");
@@ -114,7 +117,7 @@ async function showFilteredRequests(ctx: Context, options: {
     try {
       await ctx.reply(formatMrDetails(mr as any, hidePrices), {
         parse_mode: "HTML",
-        reply_markup: mrActionKeyboard(mr.id),
+        reply_markup: mrActionKeyboard(mr.id, false, mr.status),
       });
     } catch (err) {
       console.error(`Error sending MR card for ${mr.mrNumber}:`, err);
@@ -164,7 +167,7 @@ export async function handleStatusMrNumber(ctx: Context, mrNumber: string) {
   const hidePrices = user.role === "REQUESTER";
   await ctx.reply(formatMrDetails(mr, hidePrices), {
     parse_mode: "HTML",
-    reply_markup: mrActionKeyboard(mr.id),
+    reply_markup: mrActionKeyboard(mr.id, false, mr.status),
   });
 
   await ctx.reply("Main menu:", {
@@ -211,6 +214,9 @@ export async function handleMyRequestsFilterCallback(ctx: Context, data: string)
       break;
     case "rejected":
       options.status = "REJECTED";
+      break;
+    case "returned":
+      options.status = "RETURNED_FOR_EDIT";
       break;
     case "all":
     default:

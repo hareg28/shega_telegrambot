@@ -222,15 +222,19 @@ export function adminFilterKeyboard(): InlineKeyboard {
     .text("Final", "admin_filter:WAITING_FINAL_APPROVAL")
     .row()
     .text("Completed", "admin_filter:COMPLETED")
-    .text("Rejected", "admin_filter:REJECTED");
+    .text("Rejected", "admin_filter:REJECTED")
+    .row()
+    .text("Returned for Edit", "admin_filter:RETURNED_FOR_EDIT")
+    .text("Voided", "admin_filter:VOIDED");
 }
 
-export function mrActionKeyboard(mrId: string, readOnly = false): InlineKeyboard {
+export function mrActionKeyboard(mrId: string, readOnly = false, status?: string): InlineKeyboard {
   const kb = new InlineKeyboard().text("View Details", `mr_view:${mrId}`);
   if (!readOnly) {
     kb.row()
       .text("📄 PDF", `export_pdf:${mrId}`)
       .text("📊 Excel", `export_excel:${mrId}`);
+    if (status === "RETURNED_FOR_EDIT") kb.row().text("✏️ Edit Returned Request", `mr_edit_returned:${mrId}`);
   }
   return kb;
 }
@@ -244,6 +248,9 @@ export function adminMrActionKeyboard(mrId: string, status: string): InlineKeybo
       .row();
   } else if (status === "REJECTED") {
     kb.text("🔄 Reopen / Review MR", `mr_reopen:${mrId}`).row();
+  } else if (status === "APPROVED_FOR_PURCHASING") {
+    kb.text("↩️ Return for Edit", `mr_return_edit:${mrId}`).row()
+      .text("🚫 Void Request", `mr_void:${mrId}`).row();
   }
 
   kb.text("View Details", `mr_view:${mrId}`)

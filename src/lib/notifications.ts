@@ -816,4 +816,24 @@ export async function syncEntityToGroup(entityType: "MaterialRequest" | "Purchas
   );
 }
 
+export async function notifyMrReturnedForEdit(mrId: string) {
+  const mr = await prisma.materialRequest.findUnique({ where: { id: mrId }, include: { requestedBy: true } });
+  if (!mr) return;
+  await sendMessage(
+    mr.requestedBy.telegramId,
+    `✏️ <b>Material Request Returned for Editing</b>\n\nMR <b>${esc(mr.mrNumber)}</b> was returned by the administrator. Please edit the remaining unpurchased materials and resubmit it for approval.`
+  );
+  await createNotification(mr.requestedById, `MR ${mr.mrNumber} was returned for editing`, mrId);
+}
+
+export async function notifyMrVoided(mrId: string) {
+  const mr = await prisma.materialRequest.findUnique({ where: { id: mrId }, include: { requestedBy: true } });
+  if (!mr) return;
+  await sendMessage(
+    mr.requestedBy.telegramId,
+    `🚫 <b>Material Request Voided</b>\n\nMR <b>${esc(mr.mrNumber)}</b> was voided by the administrator. You can start a new material request from the main menu.`
+  );
+  await createNotification(mr.requestedById, `MR ${mr.mrNumber} was voided; you can submit a new request`, mrId);
+}
+
 export { getCompanyName } from "./config";
