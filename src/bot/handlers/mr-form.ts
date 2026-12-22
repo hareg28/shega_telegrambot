@@ -16,7 +16,7 @@ import {
   cancelKeyboard,
   projectTypeKeyboard,
   projectListKeyboard,
-  boqListKeyboard,
+  projectBoqListKeyboard,
   itemsMenuKeyboard,
   mrReviewKeyboard,
   mainMenuKeyboard,
@@ -374,16 +374,17 @@ async function showBoqStep(
   const from = ctx.from;
   if (!from) return;
   
-  const user = await requireUser(BigInt(from.id));
-  const boqs = await prisma.boq.findMany({
-    orderBy: { name: "asc" },
-  });
+  await requireUser(BigInt(from.id));
   const draftData = getDraftData(await getDraft(BigInt(from.id)));
+  const project = draftData.projectId
+    ? await prisma.project.findUnique({ where: { id: draftData.projectId }, select: { boqList: true } })
+    : null;
+  const boqs = project?.boqList ?? [];
 
   if (boqs.length === 0) {
     await ctx.reply(
       `✅ Project: *${draftData.projectName}*\n\n` +
-      `Step 3/3: Enter *BOQ Reference* (or Skip):`,
+      `⚠️ No BOQ references are registered under this project yet. Ask an administrator to add them, or Skip:`,
       {
         parse_mode: "Markdown",
         reply_markup: new (await import("grammy")).Keyboard()
@@ -395,10 +396,10 @@ async function showBoqStep(
   } else {
     await ctx.reply(
       `✅ Project: *${draftData.projectName}*\n\n` +
-      `Step 3/3: Select *BOQ Reference*:`,
+        `Step 3/3: Select a *BOQ Reference* for this project:`,
       {
         parse_mode: "Markdown",
-        reply_markup: boqListKeyboard(boqs, hasRole(user, "ADMINISTRATOR")),
+        reply_markup: projectBoqListKeyboard(boqs),
       }
     );
   }
@@ -467,6 +468,47 @@ export async function handleSelectBoqCallback(ctx: Context, boqIdOrSkipOrAdd: st
   }
 }
 
+export async function handleSelectProjectBoqCallback(ctx: Context, indexValue: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const draft = await getDraft(BigInt(from.id));
+  if (!draft || draft.flowType !== "mr") {
+    await ctx.answerCallbackQuery({ text: "Session expired" });
+    return;
+  }
+  const data = getDraftData(draft);
+  const project = data.projectId
+    ? await prisma.project.findUnique({ where: { id: data.projectId }, select: { boqList: true } })
+    : null;
+  const isPickingSection = draft.step === "mr_pick_boq_section";
+  if (indexValue === "skip") {
+    await ctx.answerCallbackQuery();
+    if (!isPickingSection) await updateDraftData(BigInt(from.id), { boq: undefined });
+    await setDraftStep(BigInt(from.id), "items_menu");
+    await showItemsMenu(ctx, getDraftData(await getDraft(BigInt(from.id))));
+    return;
+  }
+  const index = Number(indexValue);
+  const section = Number.isInteger(index) ? project?.boqList[index] : undefined;
+  if (!section) {
+    await ctx.answerCallbackQuery({ text: "BOQ is not registered under this project" });
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  if (isPickingSection) {
+    await updateDraftData(BigInt(from.id), { _currentBoqSection: section });
+    await setDraftStep(BigInt(from.id), "item_combined_entry");
+    await ctx.reply(
+      `✅ BOQ Section set to: <b>${section}</b>\n\nNow enter materials for this section:\nFormat: <code>Material Name, Quantity, Unit</code>\n\nExample:\n<code>Marble Tiles, 50, sqm; Tile Adhesive, 20, bag</code>`,
+      { parse_mode: "HTML", reply_markup: cancelKeyboard() }
+    );
+  } else {
+    await updateDraftData(BigInt(from.id), { boq: section, _currentBoqSection: section });
+    await setDraftStep(BigInt(from.id), "items_menu");
+    await showItemsMenu(ctx, getDraftData(await getDraft(BigInt(from.id))));
+  }
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Items menu
 // ──────────────────────────────────────────────────────────────────────────────
@@ -502,21 +544,21 @@ async function handleItemsMenuAction(
       return true;
 
     case "🏷 Add Another BOQ Section": {
-      // Show registered BOQ list — do NOT accept free text
-      const user = await requireUser(BigInt(from.id));
-      const boqs = await prisma.boq.findMany({ where: { isActive: true }, orderBy: { name: "asc" } });
+      const boqs = data.projectId
+        ? (await prisma.project.findUnique({ where: { id: data.projectId }, select: { boqList: true } }))?.boqList ?? []
+        : [];
       if (boqs.length === 0) {
-        await ctx.reply("⚠️ No BOQ sections are registered yet. Ask your administrator to add BOQ sections first.");
+        await ctx.reply("⚠️ No additional BOQ sections are registered under this project. Ask your administrator to add them.");
         return true;
       }
       // Mark that next BOQ selection is for a new section, not the primary BOQ
       await updateDraftData(BigInt(from.id), { _currentBoqSection: "__pick__" });
       await setDraftStep(BigInt(from.id), "mr_pick_boq_section");
       await ctx.reply(
-        "🏷 <b>Select BOQ Section</b>\n\nChoose the BOQ section to add:",
+        "🏷 <b>Select BOQ Section</b>\n\nChoose a BOQ section under this project:",
         {
           parse_mode: "HTML",
-          reply_markup: boqListKeyboard(boqs, hasRole(user, "ADMINISTRATOR")),
+          reply_markup: projectBoqListKeyboard(boqs),
         }
       );
       return true;

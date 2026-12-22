@@ -103,6 +103,17 @@ export function boqListKeyboard(
   return kb;
 }
 
+export function projectBoqListKeyboard(boqs: string[]): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  boqs.forEach((boq, index) => {
+    kb.text(boq, `select_project_boq:${index}`);
+    if (index % 2 === 1) kb.row();
+  });
+  if (boqs.length % 2 === 1) kb.row();
+  kb.text("⏭ Skip", "select_project_boq:skip");
+  return kb;
+}
+
 /** VAT yes/no per item */
 export function vatYesNoKeyboard(): Keyboard {
   return new Keyboard()

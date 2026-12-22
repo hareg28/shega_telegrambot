@@ -76,6 +76,7 @@ import {
   showItemsMenu,
   handleSelectProjectCallback,
   handleSelectBoqCallback,
+  handleSelectProjectBoqCallback,
   handleEditReturnedMr,
 } from "./handlers/mr-form";
 import {
@@ -298,6 +299,10 @@ export function createBot(): Bot {
     }
     if (data.startsWith("select_boq:")) {
       await handleSelectBoqCallback(ctx, data.replace("select_boq:", ""));
+      return;
+    }
+    if (data.startsWith("select_project_boq:")) {
+      await handleSelectProjectBoqCallback(ctx, data.replace("select_project_boq:", ""));
       return;
     }
     if (data.startsWith("ph_filter:")) {
