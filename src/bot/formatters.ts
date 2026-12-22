@@ -146,7 +146,7 @@ export function formatPurchaseDraftReview(data: DraftData): string {
 
   if (allItems.length > items.length) {
     const excludedCount = allItems.length - items.length;
-    text += `\n<i>ℹ️ ${items.length} of ${allItems.length} materials included for this supplier (${excludedCount} excluded/unpriced can be purchased from other suppliers).</i>\n`;
+    text += `\n<i>ℹ️ ${items.length} materials are included with this supplier. ${excludedCount} material(s) are on the waiting list and can be purchased through another supplier.</i>\n`;
   }
 
   text += `\n💰 <b>Cost Summary</b>\n\n`;

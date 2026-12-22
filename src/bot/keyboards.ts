@@ -189,7 +189,7 @@ export function purchaseItemsMenuKeyboard(): Keyboard {
     .text("✏️ Edit Quantity")
     .text("💰 Set Prices")
     .row()
-    .text("🗑 Exclude Material")
+    .text("⏳ Waiting List / Include")
     .text("📋 Review Materials")
     .row()
     .text("📝 Bulk Enter Materials")
@@ -284,7 +284,7 @@ export function excludeItemKeyboard(itemCount: number, items: Array<{ itemName: 
   const kb = new InlineKeyboard();
   for (let i = 0; i < itemCount; i++) {
     const isExcluded = items[i]?.unitPrice === 0;
-    const icon = isExcluded ? "❌ Excluded" : "✅ Included";
+    const icon = isExcluded ? "⏳ Waiting" : "✅ Included";
     kb.text(`${icon}: #${i + 1} ${items[i]?.itemName ?? ""}`.slice(0, 30), `exclude_item:${i}`).row();
   }
   kb.text("⬅️ Back to Menu", "exclude_item:done");

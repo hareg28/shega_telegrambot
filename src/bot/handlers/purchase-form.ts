@@ -437,10 +437,10 @@ async function handlePurchaseItemsMenuAction(
       });
       return true;
 
-    case "🗑 Exclude Material":
+    case "⏳ Waiting List / Include":
       if (items.length === 0) { await ctx.reply("No items."); return true; }
       await ctx.reply(
-        "Select a material to toggle <b>Exclude / Include</b> for this supplier:\n<i>(Excluded materials can be purchased from other suppliers)</i>",
+        "Select materials to put on the <b>Waiting List</b> for another supplier. Priced materials stay in this supplier's purchase request.",
         {
           parse_mode: "HTML",
           reply_markup: excludeItemKeyboard(items.length, items),
@@ -1219,8 +1219,9 @@ async function handlePurchaseSubmit(
       );
     } else {
       const pr = await submitPurchaseRequest(user.id, BigInt(from.id), getDraftData(draft));
+      const deferredCount = ((data.items ?? []) as PurchaseDraftItem[]).filter((item) => item.quantity > 0 && item.unitPrice <= 0).length;
       await ctx.reply(
-        `✅ <b>Purchase Request Submitted!</b>\n\nPR Number: <b>${pr.prNumber}</b>\nStatus: Waiting for Final Approval\n\nAdministrator has been notified.`,
+        `✅ <b>Purchase Request Submitted!</b>\n\nPR Number: <b>${pr.prNumber}</b>\nStatus: Waiting for Final Approval\n\n${deferredCount > 0 ? `⏳ ${deferredCount} material(s) remain on the waiting list. Start another purchase from this MR when you find a supplier for them.\n\n` : ""}Administrator has been notified.`,
         { parse_mode: "HTML", reply_markup: mainMenuKeyboard(user) }
       );
     }
@@ -1341,7 +1342,7 @@ export async function handleExcludeItemCallback(ctx: Context, rawArg: string) {
     items[idx].amount = 0;
     items[idx].vatAmount = 0;
     await updateDraftData(BigInt(from.id), { items });
-    await ctx.answerCallbackQuery({ text: `❌ Excluded: ${items[idx].itemName}` });
+    await ctx.answerCallbackQuery({ text: `⏳ Added to waiting list: ${items[idx].itemName}` });
   } else {
     await ctx.answerCallbackQuery({ text: "Use '💰 Set Prices' to set price and include" });
   }
