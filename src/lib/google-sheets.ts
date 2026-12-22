@@ -530,16 +530,17 @@ export async function upsertMaterialRequestRows(
     for (let idx = 0; idx < mr.items.length; idx++) {
       const item = mr.items[idx];
       const rowKey = item.lineId ?? `${mr.mrNumber}/${idx + 1}`;
+      const sheetItem = getSheetBoqAndMaterial(item.itemName, mr.boq ?? "");
 
       const values = [
         mr.mrNumber,
         formatDate(mr.requestDate),
         mr.projectName,
         mr.projectType ?? "",
-        mr.boq ?? "",
+        sheetItem.boq,
         requester,
         rowKey,
-        item.itemName,
+        sheetItem.material,
         decimalToNumber(item.quantity),
         item.unit,
         status,
@@ -641,15 +642,16 @@ export async function syncAllMrRowsInOrder(): Promise<number> {
     for (let idx = 0; idx < mr.items.length; idx++) {
       const item = mr.items[idx];
       const rowKey = item.lineId || `${mr.mrNumber}/${idx + 1}`;
+      const sheetItem = getSheetBoqAndMaterial(item.itemName, mr.boq || "");
       mrRows.push([
         mr.mrNumber,
         formatDate(mr.requestDate),
         mr.projectName,
         mr.projectType || "",
-        mr.boq || "",
+        sheetItem.boq,
         requester,
         rowKey,
-        item.itemName,
+        sheetItem.material,
         decimalToNumber(item.quantity),
         item.unit,
         status,
@@ -720,13 +722,14 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
       const baseAmount = Math.round((itemTotal - vatAmount) * 100) / 100;
       const priceType = (item as any).priceType || "Excluding VAT";
       const mr = pr.materialRequest as any;
+      const sheetItem = getSheetBoqAndMaterial(item.itemName, mr?.boq || "");
 
       prRows.push([
         pr.prNumber,                                  // A — PR Number
         mr?.projectType || "",                        // B — Project Type
         mr?.projectName || "",                        // C — Project
-        mr?.boq || "",                                // D — BOQ
-        item.itemName,                                // E — Material
+        sheetItem.boq,                                // D — BOQ
+        sheetItem.material,                           // E — Material
         qty,                                          // F — Quantity
         item.unit,                                    // G — Unit
         unitPrice,                                    // H — Unit Price
@@ -806,13 +809,14 @@ export async function upsertPurchaseRequestRows(
       const baseAmount = Math.round((itemTotal - vatAmount) * 100) / 100;
       const priceType = (item as any).priceType ?? "Excluding VAT";
       const mr = pr.materialRequest as any;
+      const sheetItem = getSheetBoqAndMaterial(item.itemName, mr.boq ?? "");
 
       rows.push([
         pr.prNumber,                                  // A — PR Number
         mr.projectType ?? "",                         // B — Project Type
         mr.projectName ?? "",                         // C — Project
-        mr.boq ?? "",                                 // D — BOQ
-        item.itemName,                                // E — Material
+        sheetItem.boq,                                // D — BOQ
+        sheetItem.material,                           // E — Material
         qty,                                          // F — Quantity
         item.unit,                                    // G — Unit
         unitPrice,                                    // H — Unit Price
@@ -864,6 +868,14 @@ function formatPrStatus(status: string): string {
     case "REJECTED": return "Rejected";
     default: return "Pending";
   }
+}
+
+/** Split the legacy BOQ section prefix from a material name for sheet columns. */
+function getSheetBoqAndMaterial(itemName: string, fallbackBoq = "") {
+  const match = itemName.match(/^\[([^\]]+)\]\s*(.*)$/);
+  return match
+    ? { boq: match[1].trim() || fallbackBoq, material: match[2].trim() }
+    : { boq: fallbackBoq, material: itemName };
 }
 
 // ============================================================
