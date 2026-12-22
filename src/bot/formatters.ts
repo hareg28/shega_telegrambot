@@ -103,7 +103,6 @@ export function formatPurchaseDraftReview(data: DraftData): string {
   const allItems = (data.items ?? []) as PurchaseDraftItem[];
   const items = allItems.filter((i) => safeNumber(i.unitPrice) > 0 && safeNumber(i.quantity) > 0);
   const company = getCompanyName();
-  const boqName = data.boq?.trim() || "Material List";
 
   // Use per-item amounts already computed via calculateItemTotals
   const grandTotal = roundMoney(items.reduce((sum, item) => sum + safeNumber(item.amount), 0));
@@ -124,8 +123,15 @@ export function formatPurchaseDraftReview(data: DraftData): string {
   text += `🏦 Bank Name: <b>${esc(data.supplierBankName ?? "—")}</b>\n`;
   text += `🏦 Account Number: <b>${esc(data.accountNumber ?? data.supplierAccountNumber ?? "—")}</b>\n\n`;
 
-  text += `📦 <b>BOQ Material — ${esc(boqName)}</b>\n\n`;
-  items.forEach((item, i) => {
+  const sections = new Map<string, typeof items>();
+  items.forEach((item) => {
+    const section = item.boqSection?.trim() || data.boq?.trim() || "Material List";
+    if (!sections.has(section)) sections.set(section, []);
+    sections.get(section)!.push(item);
+  });
+  sections.forEach((sectionItems, section) => {
+    text += `📦 <b>BOQ — ${esc(section)}</b>\n\n`;
+    sectionItems.forEach((item, i) => {
     const qty = safeNumber(item.quantity);
     const price = safeNumber(item.unitPrice);
     const itemTotal = safeNumber(item.amount);
@@ -134,6 +140,8 @@ export function formatPurchaseDraftReview(data: DraftData): string {
 
     text += `${i + 1}. <b>${esc(item.itemName)}</b> — ${qty} ${esc(item.unit ?? "pcs")}\n`;
     text += `   💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(baseAmt)}</b>\n`;
+    });
+    text += "\n";
   });
 
   if (allItems.length > items.length) {
@@ -241,8 +249,16 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
 
   const prItems = activePr?.items ?? [];
   if (activePr && prItems.length > 0) {
-    text += `📦 <b>BOQ Material — ${esc(mr.boq ?? "Material List")}</b>\n\n`;
-    prItems.forEach((item, i) => {
+    const sectionsMap = new Map<string, typeof prItems>();
+    prItems.forEach((item) => {
+      const { section } = extractBoqSectionAndName(item);
+      const sectionName = section || mr.boq || "Material List";
+      if (!sectionsMap.has(sectionName)) sectionsMap.set(sectionName, []);
+      sectionsMap.get(sectionName)!.push(item);
+    });
+    sectionsMap.forEach((sectionItems, sectionName) => {
+      text += `📦 <b>BOQ — ${esc(sectionName)}</b>\n\n`;
+      sectionItems.forEach((item, i) => {
       const qty = safeNumber(item.quantity);
       const { cleanName } = extractBoqSectionAndName(item);
       text += `${i + 1}. <b>${esc(cleanName)}</b> — ${qty} ${esc(item.unit)}\n`;
@@ -253,6 +269,8 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
         const baseAmt = roundMoney(itemTotal - itemVat);
         text += `   💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(baseAmt)}</b>\n`;
       }
+      });
+      text += "\n";
     });
 
     if (!hidePrices) {

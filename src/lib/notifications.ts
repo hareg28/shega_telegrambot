@@ -37,6 +37,36 @@ function cleanPrNumber(prNumber: string): string {
   return prNumber.replace(/^PR-/i, "");
 }
 
+function splitBoqItem(itemName: string) {
+  const match = itemName.match(/^\[([^\]]+)\]\s*(.*)$/);
+  return match
+    ? { section: match[1].trim(), name: match[2].trim() }
+    : { section: "", name: itemName };
+}
+
+function appendGroupedItems<T extends { itemName: string; quantity: unknown; unit: string }>(
+  text: string,
+  items: T[],
+  fallbackSection: string,
+  renderItem: (item: T, index: number, name: string) => string
+) {
+  const sections = new Map<string, T[]>();
+  items.forEach((item) => {
+    const { section } = splitBoqItem(item.itemName);
+    const name = section || fallbackSection;
+    if (!sections.has(name)) sections.set(name, []);
+    sections.get(name)!.push(item);
+  });
+  for (const [section, sectionItems] of sections) {
+    text += `📦 <b>BOQ — ${esc(section)}</b>\n\n`;
+    sectionItems.forEach((item, index) => {
+      text += renderItem(item, index, splitBoqItem(item.itemName).name);
+    });
+    text += "\n";
+  }
+  return text;
+}
+
 async function getUsersByRole(role: "ADMINISTRATOR" | "PURCHASER" | "REQUESTER" | "FINANCE") {
   return prisma.user.findMany({ where: { role } });
 }
@@ -222,10 +252,9 @@ function formatMrSummaryHtml(
   text += `📄 MR No. : <b>${esc(cleanMrNumber(mr.mrNumber))}</b>\n`;
   text += `📄 PR No. : <b>—</b>\n\n`;
 
-  text += `📦 <b>BOQ Material — ${esc(boqName)}</b>\n\n`;
-  mr.items.forEach((item, i) => {
-    text += `${i + 1}. <b>${esc(item.itemName)}</b> — <b>${decimalToNumber(item.quantity as any)} ${esc(item.unit)}</b>\n`;
-  });
+  text = appendGroupedItems(text, mr.items, boqName, (item, i, name) =>
+    `${i + 1}. <b>${esc(name)}</b> — <b>${decimalToNumber(item.quantity as any)} ${esc(item.unit)}</b>\n`
+  );
 
   text += `\n📌 Status: <b>${esc(statusLabel(mr.status))}</b>`;
   if (decision?.name) {
@@ -258,9 +287,9 @@ function formatPurchaseStatusDetails(
   text += `Phone: <b>${esc(pr.supplierPhone ?? "—")}</b>\n`;
   text += `Account: <b>${esc(pr.accountNumber ?? "—")}</b>\n\n`;
   text += `📦 <b>Purchased Materials</b>\n`;
-  pr.items.forEach((item: any, index: number) => {
-    text += `${index + 1}. <b>${esc(item.itemName)}</b> — <b>${decimalToNumber(item.quantity)} ${esc(item.unit)}</b> × ETB <b>${formatMoney(item.unitPrice)}</b> = ETB <b>${formatMoney(item.amount)}</b>\n`;
-  });
+  text = appendGroupedItems(text, pr.items, mr.boq?.trim() || "Material List", (item: any, index, name) =>
+    `${index + 1}. <b>${esc(name)}</b> — <b>${decimalToNumber(item.quantity)} ${esc(item.unit)}</b> × ETB <b>${formatMoney(item.unitPrice)}</b> = ETB <b>${formatMoney(item.amount)}</b>\n`
+  );
   text += `\n💰 Subtotal: <b>ETB ${formatMoney(pr.subtotal)}</b>\n`;
   text += `VAT (${esc(pr.vatStatus)}): <b>ETB ${formatMoney(pr.vatAmount)}</b>\n`;
   text += `Grand Total: <b>ETB ${formatMoney(pr.grandTotal)}</b>`;
@@ -417,13 +446,12 @@ export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
   summary += `📞 Phone No.: <b>${esc(pr.supplierPhone ?? "—")}</b>\n`;
   summary += `🏦 Account Number: <b>${esc(pr.accountNumber ?? "—")}</b>\n\n`;
 
-  summary += `📦 <b>BOQ Material — ${esc(boqName)}</b>\n\n`;
-  pr.items.forEach((item, i) => {
+  summary = appendGroupedItems(summary, pr.items, boqName, (item, i, name) => {
     const qty = decimalToNumber(item.quantity);
     const price = decimalToNumber(item.unitPrice);
     const total = roundMoney(qty * price);
-    summary += `${i + 1}. <b>${esc(item.itemName)}</b> — <b>${qty} ${esc(item.unit)}</b>\n`;
-    summary += `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
+    return `${i + 1}. <b>${esc(name)}</b> — <b>${qty} ${esc(item.unit)}</b>\n` +
+      `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
   });
 
   summary += `\n💰 <b>Cost Summary</b>\n\n`;
@@ -492,13 +520,12 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
   summary += `📞 Phone No.: <b>${esc(pr.supplierPhone ?? "—")}</b>\n`;
   summary += `🏦 Account Number: <b>${esc(pr.accountNumber ?? "—")}</b>\n\n`;
 
-  summary += `📦 <b>BOQ Material — ${esc(boqName)}</b>\n\n`;
-  pr.items.forEach((item, i) => {
+  summary = appendGroupedItems(summary, pr.items, boqName, (item, i, name) => {
     const qty = decimalToNumber(item.quantity);
     const price = decimalToNumber(item.unitPrice);
     const total = roundMoney(qty * price);
-    summary += `${i + 1}. <b>${esc(item.itemName)}</b> — <b>${qty} ${esc(item.unit)}</b>\n`;
-    summary += `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
+    return `${i + 1}. <b>${esc(name)}</b> — <b>${qty} ${esc(item.unit)}</b>\n` +
+      `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
   });
 
   summary += `\n💰 <b>Cost Summary</b>\n\n`;
@@ -586,13 +613,12 @@ export async function notifyFinancePurchaseApproved(mrId: string, prId: string) 
     summary += `\n`;
   }
 
-  summary += `📦 <b>BOQ Material — ${esc(boqName)}</b>\n\n`;
-  pr.items.forEach((item, i) => {
+  summary = appendGroupedItems(summary, pr.items, boqName, (item, i, name) => {
     const qty = decimalToNumber(item.quantity);
     const price = decimalToNumber(item.unitPrice);
     const total = roundMoney(qty * price);
-    summary += `${i + 1}. <b>${esc(item.itemName)}</b> — <b>${qty} ${esc(item.unit)}</b>\n`;
-    summary += `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
+    return `${i + 1}. <b>${esc(name)}</b> — <b>${qty} ${esc(item.unit)}</b>\n` +
+      `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
   });
 
   const grandTotal = decimalToNumber(pr.grandTotal);
