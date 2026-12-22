@@ -64,6 +64,7 @@ import {
 } from "./handlers/admin";
 import {
   startNewMaterialRequest,
+  handleResumeMrDraft,
   handleMrDraftMessage,
   handleRemoveItemCallback,
   handleEditItemCallback,
@@ -228,6 +229,7 @@ export function createBot(): Bot {
   });
 
   bot.hears(MENU_LABELS.NEW_MR, startNewMaterialRequest);
+  bot.hears(MENU_LABELS.RESUME_MR_DRAFT, handleResumeMrDraft);
   bot.hears(MENU_LABELS.MY_REQUESTS, handleMyRequests);
   bot.hears(MENU_LABELS.STATUS, handleRequestStatus);
   bot.hears(MENU_LABELS.HELP, handleHelp);

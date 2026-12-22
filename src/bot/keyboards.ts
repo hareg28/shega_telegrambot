@@ -7,6 +7,7 @@ export function mainMenuKeyboard(user: User): Keyboard {
 
   if (role === "REQUESTER" || role === "ADMINISTRATOR") {
     kb.text(MENU_LABELS.NEW_MR).text(MENU_LABELS.MY_REQUESTS).row();
+    kb.text(MENU_LABELS.RESUME_MR_DRAFT).row();
     kb.text(MENU_LABELS.STATUS).text(MENU_LABELS.HELP);
   }
 
@@ -180,6 +181,7 @@ export function mrReviewKeyboard(): Keyboard {
     .text("✏️ Edit Project Info")
     .row()
     .text("📦 Edit Materials")
+    .text("💾 Save as Draft")
     .text(MENU_LABELS.CANCEL)
     .resized();
 }
@@ -205,6 +207,7 @@ export function purchaseReviewKeyboard(): Keyboard {
     .text("✏️ Edit Supplier")
     .row()
     .text("📦 Edit Materials")
+    .text("💾 Save as Draft")
     .row()
     .text(MENU_LABELS.CANCEL)
     .resized();
@@ -464,6 +467,7 @@ export function registerBoqProjectKeyboard(
 
 export const MENU_LABELS = {
   NEW_MR: "📋 New Material Request",
+  RESUME_MR_DRAFT: "📝 Resume MR Draft",
   MY_REQUESTS: "📄 My Requests",
   STATUS: "📊 Request Status",
   HELP: "ℹ️ Help",

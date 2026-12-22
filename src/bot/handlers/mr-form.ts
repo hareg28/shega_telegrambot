@@ -44,6 +44,11 @@ export async function startNewMaterialRequest(ctx: Context) {
 
   // Auto-fill requester name from DB
   const requesterName = user.fullName?.trim() || from.username || `User ${from.id}`;
+  const existingDraft = await getDraft(BigInt(from.id));
+  if (existingDraft?.flowType === "mr" && existingDraft.step === "mr_saved") {
+    await ctx.reply("You have a saved MR draft. Resume it from 📝 Resume MR Draft, or cancel it before starting a new request.");
+    return;
+  }
 
   await upsertDraft(
     BigInt(from.id),
@@ -599,6 +604,13 @@ async function handleItemsMenuAction(
     case "✅ Submit Request":
       return handleSubmit(ctx, data);
 
+    case "💾 Save as Draft":
+      await setDraftStep(BigInt(from.id), "mr_saved");
+      await ctx.reply("💾 Material Request saved as a draft. You can resume and edit it from the main menu.", {
+        reply_markup: mainMenuKeyboard(await requireUser(BigInt(from.id))),
+      });
+      return true;
+
     case "✏️ Edit Project Info": {
       // Re-ask project type
       const draftData = getDraftData(await getDraft(BigInt(from.id)));
@@ -622,6 +634,21 @@ async function handleItemsMenuAction(
       }
       return false;
   }
+}
+
+export async function handleResumeMrDraft(ctx: Context) {
+  const from = ctx.from;
+  if (!from) return;
+  const draft = await getDraft(BigInt(from.id));
+  if (!draft || draft.flowType !== "mr" || draft.step !== "mr_saved") {
+    await ctx.reply("You don't have a saved MR draft.");
+    return;
+  }
+  await setDraftStep(BigInt(from.id), "review");
+  await ctx.reply(formatMrDraftReview(getDraftData(draft)), {
+    parse_mode: "HTML",
+    reply_markup: mrReviewKeyboard(),
+  });
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
