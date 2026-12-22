@@ -137,7 +137,7 @@ export function purchaseHistoryFilterKeyboard(): InlineKeyboard {
 export function approvedRequestsFilterKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
     .text("⏳ Pending", "ar_filter:pending")
-    .text("🛒 Approved", "ar_filter:approved")
+    .text("🛒 Not Started", "ar_filter:approved")
     .row()
     .text("✅ Completed", "ar_filter:completed")
     .text("❌ Rejected", "ar_filter:rejected")

@@ -434,7 +434,7 @@ export function hasRemainingItems(mr: any): boolean {
 
 export async function getApprovedMaterialRequests(
   limit = 20,
-  options?: { status?: string | string[]; dateFrom?: Date; dateTo?: Date; onlyRemaining?: boolean }
+  options?: { status?: string | string[]; dateFrom?: Date; dateTo?: Date; onlyRemaining?: boolean; onlyNotStarted?: boolean }
 ) {
   const where: any = {};
   if (options?.status) {
@@ -451,6 +451,9 @@ export async function getApprovedMaterialRequests(
   if (options?.dateTo) {
     where.updatedAt = where.updatedAt || {};
     where.updatedAt.lt = options.dateTo;
+  }
+  if (options?.onlyNotStarted) {
+    where.purchaseRequests = { none: {} };
   }
   
   const allApproved = await prisma.materialRequest.findMany({

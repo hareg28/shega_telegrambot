@@ -91,7 +91,7 @@ async function showApprovedRequestsFilters(ctx: Context) {
   });
 }
 
-async function showFilteredApprovedRequests(ctx: Context, options?: { status?: string | string[]; dateFrom?: Date; dateTo?: Date }) {
+async function showFilteredApprovedRequests(ctx: Context, options?: { status?: string | string[]; dateFrom?: Date; dateTo?: Date; onlyNotStarted?: boolean }) {
   const from = ctx.from;
   if (!from) return;
 
@@ -103,8 +103,8 @@ async function showFilteredApprovedRequests(ctx: Context, options?: { status?: s
 
   const requests = await getApprovedMaterialRequests(15, options);
 
-  let filterText = "All Requests";
-  if (options?.status) {
+  let filterText = options?.onlyNotStarted ? "Approved, purchase not started" : "All Requests";
+  if (options?.status && !options.onlyNotStarted) {
     const statusLabels: Record<string, string> = {
       PENDING_APPROVAL: "Pending Approval",
       WAITING_FINAL_APPROVAL: "Waiting Final Approval",
@@ -170,6 +170,7 @@ export async function handleApprovedRequestsFilter(ctx: Context, data: string) {
       break;
     case "approved":
       options.status = "APPROVED_FOR_PURCHASING";
+      options.onlyNotStarted = true;
       break;
     case "completed":
       options.status = "COMPLETED";
