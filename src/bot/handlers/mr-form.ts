@@ -76,6 +76,23 @@ export async function handleMrDraftMessage(ctx: Context, text: string): Promise<
   const step = draft.step;
   const data = getDraftData(draft);
 
+  if (text.trim().toLowerCase() === "/back" || text === "⬅️ Back") {
+    if (step === "project_name") {
+      await setDraftStep(BigInt(from.id), "project_type");
+      await ctx.reply("Choose the project type:", { reply_markup: projectTypeKeyboard() });
+    } else if (step === "boq") {
+      await setDraftStep(BigInt(from.id), "project_name");
+      const projects = await prisma.project.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+      await ctx.reply("Choose or type the project name:", { reply_markup: projects.length ? projectListKeyboard(projects) : cancelKeyboard() });
+    } else if (["items_menu", "review", "item_combined_entry", "item_name", "item_quantity", "item_unit", "item_quantities_bulk", "item_units_bulk"].includes(step)) {
+      await setDraftStep(BigInt(from.id), "boq");
+      await showBoqStep(ctx);
+    } else {
+      await ctx.reply("There is no previous step here. Use the menu buttons or /cancel.");
+    }
+    return true;
+  }
+
   // If it's an admin-related step, return false so handleAdminDraftMessage can handle it
   if (step === "search_query" || step.startsWith("report_")) {
     return false;

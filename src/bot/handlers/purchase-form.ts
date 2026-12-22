@@ -340,6 +340,16 @@ export async function handlePurchaseDraftMessage(
   const step = draft.step;
   const data = getDraftData(draft);
 
+  if (text.trim().toLowerCase() === "/back" || text === "⬅️ Back") {
+    if (["supplier_search", "purchase_review", "price_mode_select", "set_price", "set_price_each", "set_price_batch", "bulk_material_entry", "set_vat_yn", "set_vat_batch"].includes(step)) {
+      await setDraftStep(BigInt(from.id), "purchase_items_menu");
+      await showPurchaseItemsMenu(ctx, data);
+    } else {
+      await ctx.reply("There is no previous step here. Use the menu buttons or /cancel.");
+    }
+    return true;
+  }
+
   if (text === MENU_LABELS.CANCEL) {
     await clearDraft(BigInt(from.id));
     const user = await requireUser(BigInt(from.id));
