@@ -162,7 +162,7 @@ export async function handleApprovedRequests(ctx: Context) {
 export async function handleApprovedRequestsFilter(ctx: Context, data: string) {
   await ctx.answerCallbackQuery();
   const now = new Date();
-  let options: { status?: string | string[]; dateFrom?: Date; dateTo?: Date } = {};
+  let options: { status?: string | string[]; dateFrom?: Date; dateTo?: Date; onlyNotStarted?: boolean } = {};
 
   switch (data) {
     case "pending":
