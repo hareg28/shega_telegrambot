@@ -546,17 +546,10 @@ export function deliveryUpdateKeyboard(prId: string): InlineKeyboard {
 }
 
 export function financePaymentActionKeyboard(prId: string, grandTotal: number): InlineKeyboard {
-  const isCashRecommended = grandTotal < 50000;
   const kb = new InlineKeyboard();
-  if (isCashRecommended) {
-    kb.text("💵 Pay via Cash ⭐", `finance_pay:CASH:${prId}`)
-      .text("📝 Pay via Check", `finance_pay:CHECK:${prId}`)
-      .row();
-  } else {
-    kb.text("📝 Pay via Check ⭐", `finance_pay:CHECK:${prId}`)
-      .text("💵 Pay via Cash", `finance_pay:CASH:${prId}`)
-      .row();
-  }
+  const method = grandTotal < 50000 ? "CASH" : "CHECK";
+  kb.text(method === "CASH" ? "💵 Pay via Cash" : "📝 Pay via Check", `finance_pay:${method}:${prId}`)
+    .row();
   kb.text("📋 View PR Details", `pr_view:${prId}`);
   return kb;
 }

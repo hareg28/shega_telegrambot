@@ -62,8 +62,8 @@ export async function handlePendingPayments(ctx: Context) {
     const total = decimalToNumber(pr.grandTotal);
     const isCash = total < 50000;
     const ruleHint = isCash
-      ? "💡 Amount &lt; 50,000 ETB → Recommended: <b>💵 Cash</b>"
-      : "💡 Amount ≥ 50,000 ETB → Recommended: <b>📝 Check</b>";
+      ? "💡 Amount &lt; 50,000 ETB → Pay by <b>💵 Cash</b>"
+      : "💡 Amount ≥ 50,000 ETB → Pay by <b>📝 Check</b>";
 
     const text =
       `${formatPrDetails(pr)}\n\n` +
@@ -143,6 +143,13 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
   }
 
   const total = decimalToNumber(pr.grandTotal);
+  const requiredMethod = total < 50000 ? "CASH" : "CHECK";
+  if (method !== requiredMethod) {
+    await ctx.reply(
+      `❌ This payment must be made by ${requiredMethod === "CASH" ? "cash" : "check"} because the total is ETB ${formatMoney(total)}.`
+    );
+    return;
+  }
 
   if (method === "CHECK") {
     // Prompt for Check # / Reference
@@ -216,6 +223,15 @@ export async function handleFinanceConfirmPayment(
     return;
   }
 
+  const total = decimalToNumber(pr.grandTotal);
+  const requiredMethod = total < 50000 ? "CASH" : "CHECK";
+  if (method !== requiredMethod) {
+    await ctx.reply(
+      `❌ This payment must be made by ${requiredMethod === "CASH" ? "cash" : "check"} because the total is ETB ${formatMoney(total)}.`
+    );
+    return;
+  }
+
   const now = new Date();
   await prisma.purchaseRequest.update({
     where: { id: prId },
@@ -232,8 +248,6 @@ export async function handleFinanceConfirmPayment(
 
   const methodText = method === "CASH" ? "💵 Cash" : "📝 Check";
   const refText = reference?.trim() ? ` (Ref: <code>${esc(reference.trim())}</code>)` : "";
-  const total = decimalToNumber(pr.grandTotal);
-
   await ctx.reply(
     `✅ <b>Payment Recorded Successfully!</b>\n\n` +
     `PR No.: <b>${esc(pr.prNumber)}</b>\n` +
