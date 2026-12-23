@@ -256,10 +256,50 @@ function formatMrSummaryHtml(
     `${i + 1}. <b>${esc(name)}</b> — <b>${decimalToNumber(item.quantity as any)} ${esc(item.unit)}</b>\n`
   );
 
-  text += `\n📌 Status: <b>${esc(statusLabel(mr.status))}</b>`;
+  text += `\n💳 <b>Purchase Status:</b> ⏳ Pending purchase\n`;
+  text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n\n`;
+  text += `✅ <b>Approvals:</b>\n`;
+  text += `• Project Coordinator: <b>${esc(decision?.name || "Pending")}</b>\n`;
+  text += `• Project Manager: <b>Pending</b>`;
   if (decision?.name) {
     text += `\n👤 ${decision.label}: <b>${esc(decision.name)}</b>`;
   }
+  return text;
+}
+
+function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | null, managerName?: string | null) {
+  const company = getCompanyName();
+  const boqName = mr.boq?.trim() || "Material List";
+  let text = `<b>${esc(company)}</b>\n\n`;
+  text += `📅 Date: <b>${formatDate(mr.requestDate)}</b>\n`;
+  text += `👤 Requested By: <b>${esc(getRequesterDisplayName(mr))}</b>\n`;
+  text += `🏗 Project Type: <b>${esc(mr.projectType ?? "—")}</b>\n`;
+  text += `📁 Project: <b>${esc(mr.projectName)}</b>\n`;
+  text += `📄 MR No. : <b>${esc(cleanMrNumber(mr.mrNumber))}</b>\n`;
+  text += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n`;
+  text += `🎯 <b>Supplier Information</b>\n`;
+  text += `👤 Name: <b>${esc(pr.supplierName ?? "—")}</b>\n`;
+  text += `🏢 Company Name: <b>${esc(pr.supplierCompanyName ?? "—")}</b>\n`;
+  text += `🏦 Bank Name: <b>${esc(pr.supplierBankName ?? "—")}</b>\n`;
+  text += `🏦 Account Number: <b>${esc(pr.accountNumber ?? "—")}</b>\n\n`;
+  text = appendGroupedItems(text, pr.items, boqName, (item: any, i, name) => {
+    const qty = decimalToNumber(item.quantity);
+    const price = decimalToNumber(item.unitPrice);
+    const base = roundMoney(decimalToNumber(item.amount) - decimalToNumber(item.vatAmount));
+    return `${i + 1}. <b>${esc(name)}</b> — ${qty} ${esc(item.unit)}\n` +
+      `   💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(base)}</b>\n`;
+  });
+  text += `\n💰 <b>Cost Summary</b>\n\n`;
+  text += `👉 Total Before VAT: <b>ETB ${formatMoney(decimalToNumber(pr.subtotal))}</b>\n`;
+  text += `👉 VAT Amount:     <b>ETB ${formatMoney(decimalToNumber(pr.vatAmount))}</b>\n`;
+  text += `👉 Total with VAT: <b>ETB ${formatMoney(decimalToNumber(pr.grandTotal))}</b>\n\n`;
+  const paid = pr.paymentStatus === "PAID";
+  const method = pr.paymentMethod === "CASH" ? "💵 Cash" : "📝 Check";
+  text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
+  text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n\n`;
+  text += `✅ <b>Approvals:</b>\n`;
+  text += `• Project Coordinator: <b>${esc(coordinatorName ?? "Pending")}</b>\n`;
+  text += `• Project Manager: <b>${esc(managerName ?? "Pending")}</b>`;
   return text;
 }
 
@@ -270,29 +310,8 @@ function formatPurchaseStatusDetails(
   remarks?: string,
   decision?: { label: "Approved By" | "Rejected By"; name?: string | null }
 ): string {
-  let text = `${heading}\n\n`;
-  text += `<b>${esc(getCompanyName())}</b>\n\n`;
-  text += `📌 Status: <b>${esc(statusLabel(pr.status))}</b>\n`;
-  if (decision?.name) {
-    text += `👤 ${decision.label}: <b>${esc(decision.name)}</b>\n`;
-  }
-  text += `📅 Date: <b>${formatDate(pr.createdAt)}</b>\n`;
-  text += `📄 MR No.: <b>${esc(mr.mrNumber)}</b>\n`;
-  text += `📄 PR No.: <b>${esc(pr.prNumber)}</b>\n`;
-  text += `📁 Project: <b>${esc(mr.projectName)}</b>\n`;
-  text += `🏗 Project Type: <b>${esc(mr.projectType ?? "—")}</b>\n`;
-  text += `👤 Requested By: <b>${esc(getRequesterDisplayName(mr))}</b>\n\n`;
-  text += `🎯 <b>Supplier Information</b>\n`;
-  text += `Name: <b>${esc(pr.supplierName)}</b>\n`;
-  text += `Phone: <b>${esc(pr.supplierPhone ?? "—")}</b>\n`;
-  text += `Account: <b>${esc(pr.accountNumber ?? "—")}</b>\n\n`;
-  text += `📦 <b>Purchased Materials</b>\n`;
-  text = appendGroupedItems(text, pr.items, mr.boq?.trim() || "Material List", (item: any, index, name) =>
-    `${index + 1}. <b>${esc(name)}</b> — <b>${decimalToNumber(item.quantity)} ${esc(item.unit)}</b> × ETB <b>${formatMoney(item.unitPrice)}</b> = ETB <b>${formatMoney(item.amount)}</b>\n`
-  );
-  text += `\n💰 Subtotal: <b>ETB ${formatMoney(pr.subtotal)}</b>\n`;
-  text += `VAT (${esc(pr.vatStatus)}): <b>ETB ${formatMoney(pr.vatAmount)}</b>\n`;
-  text += `Grand Total: <b>ETB ${formatMoney(pr.grandTotal)}</b>`;
+  let text = `${heading}\n\n${formatPurchaseSummaryHtml(mr, pr, undefined, pr.approvedBy?.fullName)}`;
+  if (decision?.name) text += `\n\n👤 ${decision.label}: <b>${esc(decision.name)}</b>`;
   if (remarks) text += `\n\n📝 Reason: <b>${esc(remarks)}</b>`;
   return text;
 }
@@ -422,46 +441,12 @@ export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
   });
   if (!mr || !pr) return;
 
-  const company = getCompanyName();
-  const boqName = mr.boq?.trim() || "Material List";
-  const requester = getRequesterDisplayName(mr);
-
-  // Find who approved the MR (Site Engineer)
   const approvals = await prisma.approvalHistory.findMany({
     where: { materialRequestId: mrId, action: "MR_APPROVED" },
     include: { performedBy: true },
   });
-  const siteEngineer = approvals[0]?.performedBy?.fullName || "—";
-
-  let summary = `<b>${esc(company)}</b>\n\n`;
-  summary += `📅 Date: <b>${formatDate(mr.requestDate)}</b>\n`;
-  summary += `👤 Requested By: <b>${esc(requester)}</b>\n`;
-  summary += `🏗 Project Type: <b>${esc(mr.projectType ?? "—")}</b>\n`;
-  summary += `📁 Project: <b>${esc(mr.projectName)}</b>\n`;
-  summary += `📄 MR No. : <b>${esc(cleanMrNumber(mr.mrNumber))}</b>\n`;
-  summary += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n\n`;
-
-  summary += `🎯 <b>Supplier Information</b>\n`;
-  summary += `👤 Name: <b>${esc(pr.supplierName)}</b>\n`;
-  summary += `📞 Phone No.: <b>${esc(pr.supplierPhone ?? "—")}</b>\n`;
-  summary += `🏦 Account Number: <b>${esc(pr.accountNumber ?? "—")}</b>\n\n`;
-
-  summary = appendGroupedItems(summary, pr.items, boqName, (item, i, name) => {
-    const qty = decimalToNumber(item.quantity);
-    const price = decimalToNumber(item.unitPrice);
-    const total = roundMoney(qty * price);
-    return `${i + 1}. <b>${esc(name)}</b> — <b>${qty} ${esc(item.unit)}</b>\n` +
-      `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
-  });
-
-  summary += `\n💰 <b>Cost Summary</b>\n\n`;
-  summary += `👉Total Amount =   <b>ETB ${formatMoney(decimalToNumber(pr.subtotal))}</b>\n`;
-  summary += `👉VAT =            <b>ETB ${formatMoney(decimalToNumber(pr.vatAmount))}</b>\n`;
-  summary += `👉Total with VAT = <b>ETB ${formatMoney(decimalToNumber(pr.grandTotal))}</b>\n\n`;
-
-  summary += `✅ <b>Approvals:</b>\n`;
-  summary += `• Site Engineer: <b>${esc(siteEngineer)}</b>\n`;
-  summary += `• Project Manager: <i>Pending</i>`;
+  const coordinatorName = approvals[0]?.performedBy?.fullName || null;
+  const summary = formatPurchaseSummaryHtml(mr, pr, coordinatorName);
 
   await createNotification(
     pr.purchaserId,
@@ -496,46 +481,12 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
   });
   if (!mr || !pr) return;
 
-  const company = getCompanyName();
-  const boqName = mr.boq?.trim() || "Material List";
-  const requester = getRequesterDisplayName(mr);
-
-  // Find who approved the MR (Site Engineer)
   const approvals = await prisma.approvalHistory.findMany({
     where: { materialRequestId: mrId, action: "MR_APPROVED" },
     include: { performedBy: true },
   });
-  const siteEngineer = approvals[0]?.performedBy?.fullName || "—";
-
-  let summary = `<b>${esc(company)}</b>\n\n`;
-  summary += `📅 Date: <b>${formatDate(mr.requestDate)}</b>\n`;
-  summary += `👤 Requested By: <b>${esc(requester)}</b>\n`;
-  summary += `🏗 Project Type: <b>${esc(mr.projectType ?? "—")}</b>\n`;
-  summary += `📁 Project: <b>${esc(mr.projectName)}</b>\n`;
-  summary += `📄 MR No. : <b>${esc(cleanMrNumber(mr.mrNumber))}</b>\n`;
-  summary += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n\n`;
-
-  summary += `🎯 <b>Supplier Information</b>\n`;
-  summary += `👤 Name: <b>${esc(pr.supplierName)}</b>\n`;
-  summary += `📞 Phone No.: <b>${esc(pr.supplierPhone ?? "—")}</b>\n`;
-  summary += `🏦 Account Number: <b>${esc(pr.accountNumber ?? "—")}</b>\n\n`;
-
-  summary = appendGroupedItems(summary, pr.items, boqName, (item, i, name) => {
-    const qty = decimalToNumber(item.quantity);
-    const price = decimalToNumber(item.unitPrice);
-    const total = roundMoney(qty * price);
-    return `${i + 1}. <b>${esc(name)}</b> — <b>${qty} ${esc(item.unit)}</b>\n` +
-      `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
-  });
-
-  summary += `\n💰 <b>Cost Summary</b>\n\n`;
-  summary += `👉Total Amount =   <b>ETB ${formatMoney(decimalToNumber(pr.subtotal))}</b>\n`;
-  summary += `👉VAT =            <b>ETB ${formatMoney(decimalToNumber(pr.vatAmount))}</b>\n`;
-  summary += `👉Total with VAT = <b>ETB ${formatMoney(decimalToNumber(pr.grandTotal))}</b>\n\n`;
-
-  summary += `✅ <b>Approvals:</b>\n`;
-  summary += `• Site Engineer: <b>${esc(siteEngineer)}</b>\n`;
-  summary += `• Project Manager: <b>${esc(pr.approvedBy?.fullName || "—")}</b>`;
+  const coordinatorName = approvals[0]?.performedBy?.fullName || null;
+  const summary = formatPurchaseSummaryHtml(mr, pr, coordinatorName, pr.approvedBy?.fullName);
 
   const msg = `✅ <b>Purchase Completed</b>\n\n${summary}\n\nRecorded in the system and Google Sheets.`;
 
@@ -581,64 +532,13 @@ export async function notifyFinancePurchaseApproved(mrId: string, prId: string) 
   const financeUsers = await getUsersByRole("FINANCE");
   if (financeUsers.length === 0) return;
 
-  const company = getCompanyName();
-  const boqName = mr.boq?.trim() || "Material List";
-  const requester = getRequesterDisplayName(mr);
-
   const approvals = await prisma.approvalHistory.findMany({
     where: { materialRequestId: mrId, action: "MR_APPROVED" },
     include: { performedBy: true },
   });
-  const siteEngineer = approvals[0]?.performedBy?.fullName || "—";
-
-  let summary = `<b>${esc(company)}</b>\n\n`;
-  summary += `📅 Date: <b>${formatDate(mr.requestDate)}</b>\n`;
-  summary += `👤 Requested By: <b>${esc(requester)}</b>\n`;
-  summary += `🏗 Project Type: <b>${esc(mr.projectType ?? "—")}</b>\n`;
-  summary += `📁 Project: <b>${esc(mr.projectName)}</b>\n`;
-  summary += `📄 MR No. : <b>${esc(cleanMrNumber(mr.mrNumber))}</b>\n`;
-  summary += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n\n`;
-
-  summary += `🎯 <b>Supplier Information</b>\n`;
-  summary += `👤 Name: <b>${esc(pr.supplierName)}</b>\n`;
-  if (pr.supplierCompanyName) {
-    summary += `🏢 Company Name: <b>${esc(pr.supplierCompanyName)}</b>\n`;
-  }
-  if (pr.supplierBankName) {
-    summary += `🏦 Bank Name: <b>${esc(pr.supplierBankName)}</b>\n`;
-  }
-  if (pr.accountNumber) {
-    summary += `💳 Account Number: <b>${esc(pr.accountNumber)}</b>\n\n`;
-  } else {
-    summary += `\n`;
-  }
-
-  summary = appendGroupedItems(summary, pr.items, boqName, (item, i, name) => {
-    const qty = decimalToNumber(item.quantity);
-    const price = decimalToNumber(item.unitPrice);
-    const total = roundMoney(qty * price);
-    return `${i + 1}. <b>${esc(name)}</b> — <b>${qty} ${esc(item.unit)}</b>\n` +
-      `    💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
-  });
-
   const grandTotal = decimalToNumber(pr.grandTotal);
-  const isCash = grandTotal < 50000;
-
-  summary += `\n💰 <b>Cost Summary</b>\n\n`;
-  summary += `👉 Total Before VAT: <b>ETB ${formatMoney(decimalToNumber(pr.subtotal))}</b>\n`;
-  summary += `👉 VAT Amount:       <b>ETB ${formatMoney(decimalToNumber(pr.vatAmount))}</b>\n`;
-  summary += `👉 Total with VAT:   <b>ETB ${formatMoney(grandTotal)}</b>\n\n`;
-
-  summary += `✅ <b>Approvals:</b>\n`;
-  summary += `• Site Engineer: <b>${esc(siteEngineer)}</b>\n`;
-  summary += `• Project Manager: <b>${esc(pr.approvedBy?.fullName || "—")}</b>\n\n`;
-
-  summary += `💳 <b>Payment Required</b>\n`;
-  if (isCash) {
-    summary += `💡 Payment Rule: Total &lt; 50,000 ETB → Recommended: <b>💵 Cash</b>\n`;
-  } else {
-    summary += `💡 Payment Rule: Total ≥ 50,000 ETB → Recommended: <b>📝 Check</b>\n`;
-  }
+  const coordinatorName = approvals[0]?.performedBy?.fullName || null;
+  const summary = formatPurchaseSummaryHtml(mr, pr, coordinatorName, pr.approvedBy?.fullName);
 
   const { financePaymentActionKeyboard } = await import("@/bot/keyboards");
   const kb = financePaymentActionKeyboard(pr.id, grandTotal);
@@ -655,25 +555,18 @@ export async function notifyPaymentCompleted(prId: string, paidByUserId: string)
     include: {
       purchaser: true,
       paidBy: true,
-      materialRequest: { select: { mrNumber: true, projectName: true, id: true } },
+      approvedBy: true,
+      items: true,
+      materialRequest: { include: { requestedBy: true, items: true } },
     },
   });
   if (!pr) return;
 
-  const methodLabel = pr.paymentMethod === "CASH" ? "💵 Cash" : "📝 Check";
-  const refText = pr.paymentReference ? `\n🔖 Reference/Check #: <b>${esc(pr.paymentReference)}</b>` : "";
   const payerName = pr.paidBy?.fullName || "Finance Team";
-
-  const msg =
-    `💳 <b>Payment Completed</b>\n\n` +
-    `PR No.: <b>${esc(cleanPrNumber(pr.prNumber))}</b> (MR: ${esc(cleanMrNumber(pr.materialRequest.mrNumber))})\n` +
-    `📁 Project: <b>${esc(pr.materialRequest.projectName)}</b>\n` +
-    `🎯 Supplier: <b>${esc(pr.supplierName)}</b>\n` +
-    `💰 Total Paid: <b>ETB ${formatMoney(decimalToNumber(pr.grandTotal))}</b>\n` +
-    `💳 Method: <b>${methodLabel}</b>` +
-    refText +
-    `\n👤 Processed By: <b>${esc(payerName)}</b>\n\n` +
-    `<i>The purchase can now proceed to delivery tracking.</i>`;
+  const msg = `💳 <b>Payment Completed</b>\n\n` +
+    `${formatPurchaseSummaryHtml(pr.materialRequest, pr, undefined, pr.approvedBy?.fullName)}` +
+    `\n\n👤 Processed By: <b>${esc(payerName)}</b>` +
+    (pr.paymentReference ? `\n🔖 Reference/Check #: <b>${esc(pr.paymentReference)}</b>` : "");
 
   // Notify Purchaser
   if (pr.purchaser?.telegramId) {

@@ -147,9 +147,7 @@ export async function getPurchaseRequestsByPurchaser(
     where,
     include: {
       items: true,
-      materialRequest: { 
-        select: { mrNumber: true, projectName: true, requesterName: true } 
-      },
+      materialRequest: { include: { requestedBy: true } },
     },
     orderBy: { createdAt: "desc" },
     take: limit,

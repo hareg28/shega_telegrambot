@@ -85,12 +85,18 @@ export function formatMrDraftReview(data: DraftData): string {
   });
 
   sectionsMap.forEach((secItems, secName) => {
-    text += `📦 <b>BOQ Section — ${esc(secName)}</b>\n`;
+    text += `📦 <b>BOQ — ${esc(secName)}</b>\n\n`;
     secItems.forEach((item, i) => {
       text += `${i + 1}. <b>${esc(item.itemName)}</b> — ${safeNumber(item.quantity)} ${esc(item.unit ?? "pcs")}\n`;
     });
     text += `\n`;
   });
+
+  text += `💳 <b>Purchase Status:</b> ⏳ Pending purchase\n`;
+  text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n\n`;
+  text += `✅ <b>Approvals:</b>\n`;
+  text += `• Project Coordinator: <i>Pending</i>\n`;
+  text += `• Project Manager: <i>Pending</i>`;
 
   return text.trim();
 }
@@ -154,8 +160,10 @@ export function formatPurchaseDraftReview(data: DraftData): string {
   text += `👉 VAT Amount:     <b>ETB ${formatMoney(vatAmount)}</b>\n`;
   text += `👉 Total with VAT: <b>ETB ${grandTotal > 0 ? formatMoney(grandTotal) : "—"}</b>\n\n`;
 
+  text += `💳 <b>Purchase Status:</b> ⏳ Pending purchase\n`;
+  text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
-  text += `• Site Engineer: <i>Pending</i>\n`;
+  text += `• Project Coordinator: <i>Pending</i>\n`;
   text += `• Project Manager: <i>Pending</i>`;
 
   return text;
@@ -219,9 +227,9 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
   const company = getCompanyName();
   const requester = getRequesterDisplayName(mr);
 
-  // Find who approved the MR (Site Engineer)
+  // The MR approval record identifies the coordinator who reviewed the request.
   const mrApproval = mr.approvalHistory?.find((h: any) => h.action === "MR_APPROVED");
-  const siteEngineer = mrApproval?.performedBy?.fullName || "—";
+  const projectCoordinator = mrApproval?.performedBy?.fullName || "—";
 
   let text = `<b>${esc(company)}</b>\n\n`;
   text += `📅 Date: <b>${formatDate(mr.requestDate)}</b>\n`;
@@ -246,7 +254,6 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
   } else {
     text += `📄 PR No. : <b>—</b>\n\n`;
   }
-
   const prItems = activePr?.items ?? [];
   if (activePr && prItems.length > 0) {
     const sectionsMap = new Map<string, typeof prItems>();
@@ -278,9 +285,6 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
       text += `👉 Total Before VAT: <b>ETB ${formatMoney(safeNumber(activePr.subtotal))}</b>\n`;
       text += `👉 VAT Amount:     <b>ETB ${formatMoney(safeNumber(activePr.vatAmount))}</b>\n`;
       text += `👉 Total with VAT: <b>ETB ${formatMoney(safeNumber(activePr.grandTotal))}</b>\n\n`;
-      const isPaid = (activePr as any).paymentStatus === "PAID";
-      const payMethod = (activePr as any).paymentMethod === "CASH" ? "💵 Cash" : (activePr as any).paymentMethod === "CHECK" ? "📝 Check" : "—";
-      text += `💳 <b>Payment Status:</b> ${isPaid ? `✅ <b>Paid</b> (${payMethod})` : "⏳ <b>Unpaid</b> (Pending Finance)"}\n\n`;
     }
   } else {
     const sectionsMap = new Map<string, typeof mr.items>();
@@ -292,7 +296,7 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
     });
 
     sectionsMap.forEach((secItems, secName) => {
-      text += `📦 <b>BOQ Section — ${esc(secName)}</b>\n`;
+      text += `📦 <b>BOQ — ${esc(secName)}</b>\n\n`;
       secItems.forEach((item, i) => {
         const { cleanName } = extractBoqSectionAndName(item);
         text += `${i + 1}. <b>${esc(cleanName)}</b> — ${safeNumber(item.quantity)} ${esc(item.unit)}\n`;
@@ -301,9 +305,14 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
     });
   }
 
+  const paid = activePr && (activePr as any).paymentStatus === "PAID";
+  const payMethod = (activePr as any)?.paymentMethod === "CASH" ? "💵 Cash" : "📝 Check";
+  const purchaseStatus = activePr ? statusLabel(activePr.status) : "⏳ Pending purchase";
+  text += `💳 <b>Purchase Status:</b> ${esc(purchaseStatus)}\n`;
+  text += `💳 <b>Payment Status:</b> ${paid ? `✅ <b>Paid</b> (${payMethod})` : "⏳ Pending Finance"}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
-  text += `• Site Engineer: <b>${esc(siteEngineer)}</b>\n`;
-  text += `• Project Manager: <b>${activePr?.approvedBy?.fullName || "—"}</b>`;
+  text += `• Project Coordinator: <b>${esc(projectCoordinator)}</b>\n`;
+  text += `• Project Manager: <b>${esc(activePr?.approvedBy?.fullName || "Pending")}</b>`;
 
   return text;
 }
@@ -361,26 +370,15 @@ export function formatPrDetails(pr: any): string {
   const company = getCompanyName();
 
   let text = `<b>${esc(company)}</b>\n\n`;
-  text += `📋 PR Number: <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n`;
-  text += `📄 MR: <b>${esc(pr.materialRequest?.mrNumber || "—")}</b>\n`;
+  text += `📅 Date: <b>${formatDate(pr.materialRequest?.requestDate ?? pr.createdAt)}</b>\n`;
+  const requester = pr.materialRequest?.requesterName || pr.materialRequest?.requestedBy?.fullName || "—";
+  text += `👤 Requested By: <b>${esc(requester)}</b>\n`;
+  text += `🏗 Project Type: <b>${esc(pr.materialRequest?.projectType || "—")}</b>\n`;
   text += `📁 Project: <b>${esc(pr.materialRequest?.projectName || "—")}</b>\n`;
-  if (pr.materialRequest?.projectType) {
-    text += `🏗 Project Type: <b>${esc(pr.materialRequest.projectType)}</b>\n`;
-  }
-  text += `🎯 Supplier: <b>${esc(pr.supplierName || "—")}</b>\n`;
-  if (pr.supplierCompanyName) {
-    text += `🏢 Company: <b>${esc(pr.supplierCompanyName)}</b>\n`;
-  }
-  if (pr.supplierBankName) {
-    text += `🏦 Bank: <b>${esc(pr.supplierBankName)}</b>\n`;
-  }
-  if (pr.accountNumber) {
-    text += `💳 Account: <b>${esc(pr.accountNumber)}</b>\n`;
-  }
-  text += `📊 Status: <b>${esc(statusLabel(pr.status))}</b>\n`;
+  text += `📄 MR No. : <b>${esc(cleanMrNumber(pr.materialRequest?.mrNumber || "—"))}</b>\n`;
+  text += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n`;
   const isPaid = pr.paymentStatus === "PAID";
   const payMethod = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "—";
-  text += `💳 Payment: <b>${isPaid ? `✅ Paid (${payMethod}${pr.paymentReference ? ` - Ref: ${esc(pr.paymentReference)}` : ""})` : "⏳ Unpaid (Pending Finance)"}</b>\n`;
   if (isPaid && pr.paidAt) {
     text += `📅 Paid Date: <b>${formatDate(pr.paidAt)}</b>\n`;
   }
@@ -390,20 +388,39 @@ export function formatPrDetails(pr: any): string {
   if (pr.createdAt) {
     text += `🕒 Created On: <b>${formatDate(pr.createdAt)}</b>\n`;
   }
-  text += `\n📦 Items:\n`;
+  text += `\n🎯 <b>Supplier Information</b>\n`;
+  text += `👤 Name: <b>${esc(pr.supplierName || "—")}</b>\n`;
+  text += `🏢 Company Name: <b>${esc(pr.supplierCompanyName || "—")}</b>\n`;
+  text += `🏦 Bank Name: <b>${esc(pr.supplierBankName || "—")}</b>\n`;
+  text += `🏦 Account Number: <b>${esc(pr.accountNumber || "—")}</b>\n\n`;
 
-  (pr.items || []).forEach((item: any, index: number) => {
-    const qty = safeNumber(item.quantity);
-    const price = safeNumber(item.unitPrice);
-    const total = safeNumber(item.amount);
-    text += `${index + 1}. <b>${esc(item.itemName)}</b> — ${qty} ${esc(item.unit)}\n`;
-    text += `   💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(total)}</b>\n`;
+  const boqGroups = new Map<string, any[]>();
+  (pr.items || []).forEach((item: any) => {
+    const section = extractBoqSectionAndName(item).section || pr.materialRequest?.boq || "Material List";
+    if (!boqGroups.has(section)) boqGroups.set(section, []);
+    boqGroups.get(section)!.push(item);
   });
+  for (const [section, items] of boqGroups) {
+    text += `📦 <b>BOQ — ${esc(section)}</b>\n\n`;
+    items.forEach((item, index) => {
+      const qty = safeNumber(item.quantity);
+      const price = safeNumber(item.unitPrice);
+      const vat = safeNumber(item.vatAmount);
+      text += `${index + 1}. <b>${esc(extractBoqSectionAndName(item).cleanName)}</b> — ${qty} ${esc(item.unit)}\n`;
+      text += `   💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(roundMoney(safeNumber(item.amount) - vat))}</b>\n`;
+    });
+    text += `\n`;
+  }
 
-  text += `\n💰 <b>Cost Summary:</b>\n`;
-  text += `• Subtotal: ETB ${formatMoney(safeNumber(pr.subtotal))}\n`;
-  text += `• VAT (15%): ETB ${formatMoney(safeNumber(pr.vatAmount))}\n`;
-  text += `• Grand Total: <b>ETB ${formatMoney(safeNumber(pr.grandTotal))}</b>\n`;
+  text += `💰 <b>Cost Summary</b>\n\n`;
+  text += `👉 Total Before VAT: <b>ETB ${formatMoney(safeNumber(pr.subtotal))}</b>\n`;
+  text += `👉 VAT Amount:     <b>ETB ${formatMoney(safeNumber(pr.vatAmount))}</b>\n`;
+  text += `👉 Total with VAT: <b>ETB ${formatMoney(safeNumber(pr.grandTotal))}</b>\n\n`;
+  text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
+  text += `💳 <b>Payment Status:</b> ${isPaid ? `✅ Paid (${payMethod}${pr.paymentReference ? ` - Ref: ${esc(pr.paymentReference)}` : ""})` : "⏳ Pending Finance"}\n\n`;
+  text += `✅ <b>Approvals:</b>\n`;
+  text += `• Project Coordinator: <b>—</b>\n`;
+  text += `• Project Manager: <b>${esc(pr.approvedBy?.fullName || "Pending")}</b>`;
 
   return text;
 }

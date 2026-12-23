@@ -40,7 +40,9 @@ export async function handlePendingPayments(ctx: Context) {
       items: true,
       purchaser: true,
       approvedBy: true,
-      materialRequest: { select: { mrNumber: true, projectName: true, projectType: true, id: true } },
+      materialRequest: {
+        include: { requestedBy: true },
+      },
     },
     orderBy: { createdAt: "desc" },
     take: 15,
@@ -93,7 +95,9 @@ export async function handlePaymentHistory(ctx: Context) {
       items: true,
       purchaser: true,
       paidBy: true,
-      materialRequest: { select: { mrNumber: true, projectName: true, id: true } },
+      materialRequest: {
+        include: { requestedBy: true },
+      },
     },
     orderBy: { paidAt: "desc" },
     take: 15,
