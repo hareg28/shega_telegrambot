@@ -121,7 +121,9 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
   if (!from) return;
 
   const user = await requireFinance(BigInt(from.id));
-  await ctx.answerCallbackQuery();
+  // Telegram can reject an acknowledgement after a slow webhook delivery. That
+  // must not prevent the selected payment method from reaching its handler.
+  await ctx.answerCallbackQuery().catch(() => {});
 
   const pr = await prisma.purchaseRequest.findUnique({
     where: { id: prId },
