@@ -50,6 +50,7 @@ export interface DraftData {
   accountNumber?: string;
   supplierAccountNumber?: string; // For compatibility
   supplierId?: string;
+  supplierMode?: "ONE" | "MULTIPLE";
   // Purchase & Payment fields
   vatStatus?: string;
   items?: MaterialDraftItem[] | PurchaseDraftItem[];

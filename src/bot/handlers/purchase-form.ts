@@ -47,6 +47,7 @@ import {
   purchaserMrKeyboard,
   vatYesNoKeyboard,
   priceEntryModeKeyboard,
+  purchaseSupplierModeKeyboard,
   prActionKeyboard,
   MENU_LABELS,
 } from "../keyboards";
@@ -252,6 +253,22 @@ export async function startPurchaseFromMr(ctx: Context, mrId: string) {
   const from = ctx.from;
   if (!from) return;
 
+  await requirePurchaser(BigInt(from.id));
+  await ctx.answerCallbackQuery().catch(() => {});
+  await ctx.reply(
+    "How will you purchase materials for this MR? You can save each purchase as a draft and resume it later.",
+    { reply_markup: purchaseSupplierModeKeyboard(mrId) }
+  );
+}
+
+export async function handlePurchaseSupplierModeCallback(
+  ctx: Context,
+  mode: "ONE" | "MULTIPLE",
+  mrId: string
+) {
+  const from = ctx.from;
+  if (!from) return;
+
   const user = await requirePurchaser(BigInt(from.id));
   const mr = await getMaterialRequestById(mrId);
 
@@ -298,6 +315,7 @@ export async function startPurchaseFromMr(ctx: Context, mrId: string) {
     "purchase_items_menu",
     {
       flowType: "purchase",
+      supplierMode: mode,
       materialRequestId: mr.id,
       mrNumber: mr.mrNumber,
       projectName: mr.projectName,
@@ -312,9 +330,9 @@ export async function startPurchaseFromMr(ctx: Context, mrId: string) {
     "purchase"
   );
 
-  await ctx.answerCallbackQuery();
   await showPurchaseItemsMenu(ctx, {
     flowType: "purchase",
+    supplierMode: mode,
     materialRequestId: mr.id,
     mrNumber: mr.mrNumber,
     projectName: mr.projectName,
@@ -322,6 +340,12 @@ export async function startPurchaseFromMr(ctx: Context, mrId: string) {
     items,
     vatStatus: "VAT 15%",
   });
+  if (mode === "MULTIPLE") {
+    await ctx.reply(
+      "ℹ️ Multiple suppliers selected. Create and submit one purchase request per supplier; then start this MR again for the remaining materials. Each request can be saved as a draft.",
+      { parse_mode: "HTML" }
+    );
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

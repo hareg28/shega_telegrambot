@@ -82,6 +82,7 @@ import {
 import {
   handleApprovedRequests,
   startPurchaseFromMr,
+  handlePurchaseSupplierModeCallback,
   handlePurchaseDraftMessage,
   handleEditQtyCallback,
   handleExcludeItemCallback,
@@ -462,6 +463,15 @@ export function createBot(): Bot {
     }
     if (data.startsWith("purchase_start:")) {
       await startPurchaseFromMr(ctx, data.replace("purchase_start:", ""));
+      return;
+    }
+    if (data.startsWith("purchase_mode:")) {
+      const [, mode, mrId] = data.split(":");
+      if (mode === "ONE" || mode === "MULTIPLE") {
+        await handlePurchaseSupplierModeCallback(ctx, mode, mrId);
+      } else {
+        await ctx.answerCallbackQuery({ text: "Invalid supplier choice" });
+      }
       return;
     }
     if (data.startsWith("select_supplier:")) {

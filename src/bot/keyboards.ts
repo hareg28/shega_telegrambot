@@ -279,6 +279,15 @@ export function purchaserMrKeyboard(mrId: string): InlineKeyboard {
     .text("View Details", `mr_view:${mrId}`);
 }
 
+export function purchaseSupplierModeKeyboard(mrId: string): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("🏢 One supplier for this MR", `purchase_mode:ONE:${mrId}`)
+    .row()
+    .text("🏢 Multiple suppliers", `purchase_mode:MULTIPLE:${mrId}`)
+    .row()
+    .text("❌ Cancel", "purchase_cancel");
+}
+
 export function prActionKeyboard(prId: string, status: string): InlineKeyboard {
   const kb = new InlineKeyboard();
   if (status === "PENDING_APPROVAL") {
