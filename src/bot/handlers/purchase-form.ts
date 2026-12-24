@@ -20,11 +20,15 @@ import {
 } from "@/lib/purchase-request";
 import {
   getDraft,
+  getSavedPurchaseDrafts,
   upsertDraft,
   setDraftStep,
   clearDraft,
   getDraftData,
   updateDraftData,
+  savePurchaseDraftSnapshot,
+  resumeSavedPurchaseDraft as resumePurchaseSnapshot,
+  deleteSavedPurchaseDraft as deletePurchaseSnapshot,
 } from "../drafts";
 import {
   cleanBoqItemName,
@@ -225,17 +229,36 @@ export async function handleDraftPurchaseRequests(ctx: Context) {
   }
 
   const drafts = await getDraftPurchaseRequests(user.id);
+  const savedDrafts = await getSavedPurchaseDrafts(BigInt(from.id));
 
-  if (drafts.length === 0) {
+  if (drafts.length === 0 && savedDrafts.length === 0) {
     await ctx.reply("📋 You have no saved draft purchase requests.", {
       reply_markup: mainMenuKeyboard(user),
     });
     return;
   }
 
-  await ctx.reply(`📋 <b>Draft Purchase Requests</b> (${drafts.length})`, {
+  await ctx.reply(`📋 <b>Draft Purchase Requests</b> (${drafts.length + savedDrafts.length})`, {
     parse_mode: "HTML",
   });
+
+  for (const saved of savedDrafts) {
+    const data = saved.data;
+    const items = (data.items ?? []) as PurchaseDraftItem[];
+    const keyboard = new InlineKeyboard()
+      .text("▶️ Resume", `resume_pr_saved:${saved.id}`)
+      .text("🗑 Delete", `delete_pr_saved:${saved.id}`);
+
+    await ctx.reply(
+      `📝 <b>Saved purchase draft</b>\n` +
+      `MR: ${data.mrNumber ?? "—"}\n` +
+      `Project: ${data.projectName ?? "—"}\n` +
+      `Supplier: ${data.supplierName ?? "Not selected"}\n` +
+      `Items: ${items.length}\n` +
+      `Saved: ${new Date(saved.savedAt).toLocaleDateString("en-GB")}`,
+      { parse_mode: "HTML", reply_markup: keyboard }
+    );
+  }
 
   for (const pr of drafts) {
     const kb = new InlineKeyboard()
@@ -1296,9 +1319,13 @@ async function handlePurchaseSubmit(
 
   try {
     if (saveAsDraft) {
-      const pr = await savePurchaseRequestDraft(user.id, BigInt(from.id), getDraftData(draft));
+      const activeData = getDraftData(draft);
+      const legacyPrDraft = activeData._prId && !activeData._activePurchaseDraftId
+        ? await savePurchaseRequestDraft(user.id, BigInt(from.id), activeData)
+        : null;
+      if (!legacyPrDraft) await savePurchaseDraftSnapshot(BigInt(from.id));
       await ctx.reply(
-        `💾 <b>Draft Saved!</b>\n\nPR Number: <b>${pr.prNumber}</b>\n\nOpen 💾 Saved Drafts from the menu to resume it later.`,
+        `💾 <b>Draft Saved!</b>\n\n${legacyPrDraft ? `PR Number: <b>${legacyPrDraft.prNumber}</b>\n\n` : ""}Your purchase draft is saved. Open 💾 Saved Drafts from the menu to resume it later.`,
         { parse_mode: "HTML", reply_markup: mainMenuKeyboard(user) }
       );
     } else {
@@ -1331,6 +1358,12 @@ async function handlePurchaseSubmit(
 export async function handleResumePrDraft(ctx: Context, prId: string) {
   const from = ctx.from;
   if (!from) return;
+  const active = await getDraft(BigInt(from.id));
+  if (active && active.step !== "idle" && active.step !== "mr_saved") {
+    await ctx.answerCallbackQuery({ text: "Save or finish the current draft first." }).catch(() => {});
+    await ctx.reply("Save or finish your current draft before resuming another one.");
+    return;
+  }
 
   const pr = await prisma.purchaseRequest.findUnique({
     where: { id: prId },
@@ -1392,6 +1425,37 @@ export async function handleResumePrDraft(ctx: Context, prId: string) {
     parse_mode: "HTML",
     reply_markup: purchaseReviewKeyboard(),
   });
+}
+
+export async function handleResumeSavedPurchaseDraft(ctx: Context, draftId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const telegramId = BigInt(from.id);
+  const active = await getDraft(telegramId);
+  if (active && active.step !== "idle" && active.step !== "mr_saved") {
+    await ctx.answerCallbackQuery({ text: "Save or finish the current draft first." }).catch(() => {});
+    await ctx.reply("Save or finish your current draft before resuming another one.");
+    return;
+  }
+
+  const draft = await resumePurchaseSnapshot(telegramId, draftId);
+  if (!draft) {
+    await ctx.answerCallbackQuery({ text: "Draft not found" });
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  await ctx.reply(`▶️ Resuming saved purchase draft\n\n${formatPurchaseDraftReview(getDraftData(draft))}`, {
+    parse_mode: "HTML",
+    reply_markup: purchaseReviewKeyboard(),
+  });
+}
+
+export async function handleDeleteSavedPurchaseDraft(ctx: Context, draftId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const deleted = await deletePurchaseSnapshot(BigInt(from.id), draftId);
+  await ctx.answerCallbackQuery({ text: deleted ? "Draft deleted" : "Draft not found" });
+  if (deleted) await ctx.reply("🗑 Saved purchase draft deleted.");
 }
 
 export async function handleDeletePrDraft(ctx: Context, prId: string) {

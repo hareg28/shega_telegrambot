@@ -297,7 +297,7 @@ export async function submitPurchaseRequest(
     return pr;
   }, { timeout: 20000 });
 
-  await clearDraft(telegramId);
+  await clearDraft(telegramId, { consumeResumedPurchaseDraft: true });
 
   const full = await getPurchaseRequestById(purchase.id);
   await Promise.allSettled([

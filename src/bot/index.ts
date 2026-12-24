@@ -96,7 +96,9 @@ import {
   handleSupplierSearchAgainCallback,
   handlePurchaseCancelCallback,
   handleResumePrDraft,
+  handleResumeSavedPurchaseDraft,
   handleDeletePrDraft,
+  handleDeleteSavedPurchaseDraft,
   handleDraftPurchaseRequests,
   handlePurchaseHistoryFilter,
   handlePendingPurchaseRequests,
@@ -511,6 +513,10 @@ export function createBot(): Bot {
       await handleResumePrDraft(ctx, data.replace("resume_pr_draft:", ""));
       return;
     }
+    if (data.startsWith("resume_pr_saved:")) {
+      await handleResumeSavedPurchaseDraft(ctx, data.replace("resume_pr_saved:", ""));
+      return;
+    }
     if (data.startsWith("resume_mr_saved:")) {
       await handleResumeMrDraft(ctx, data.replace("resume_mr_saved:", ""));
       return;
@@ -521,6 +527,10 @@ export function createBot(): Bot {
     }
     if (data.startsWith("delete_pr_draft:")) {
       await handleDeletePrDraft(ctx, data.replace("delete_pr_draft:", ""));
+      return;
+    }
+    if (data.startsWith("delete_pr_saved:")) {
+      await handleDeleteSavedPurchaseDraft(ctx, data.replace("delete_pr_saved:", ""));
       return;
     }
     if (data === "manage_users_main") {

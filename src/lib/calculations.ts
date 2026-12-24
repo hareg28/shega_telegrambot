@@ -58,6 +58,8 @@ export interface DraftData {
   items?: MaterialDraftItem[] | PurchaseDraftItem[];
   _savedMrDrafts?: Array<{ id: string; savedAt: string; data: DraftData }>;
   _activeMrDraftId?: string;
+  _savedPurchaseDrafts?: Array<{ id: string; savedAt: string; data: DraftData }>;
+  _activePurchaseDraftId?: string;
   editingItemIndex?: number;
   method?: string;
   paymentReference?: string;
