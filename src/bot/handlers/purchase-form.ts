@@ -555,6 +555,15 @@ async function handlePurchaseItemsMenuAction(
         await ctx.reply("Please set unit prices for at least one material first.");
         return true;
       }
+      if (data.supplierName?.trim()) {
+        await setDraftStep(BigInt(from.id), "purchase_review");
+        const freshDraft = await getDraft(BigInt(from.id));
+        await ctx.reply(formatPurchaseDraftReview(getDraftData(freshDraft)), {
+          parse_mode: "HTML",
+          reply_markup: purchaseReviewKeyboard(),
+        });
+        return true;
+      }
       await setDraftStep(BigInt(from.id), "supplier_search");
       await ctx.reply(
         "🔍 <b>Search Supplier</b>\n\nEnter supplier name to search:",
@@ -1307,6 +1316,7 @@ async function handlePurchaseSubmit(
         ? err.message === "NO_ITEMS" ? "Please add items with prices."
           : err.message === "INVALID_MR_STATUS" ? "This MR is no longer available."
           : err.message === "NO_SUPPLIER" ? "Please select a supplier first."
+          : err.message === "DRAFT_NOT_FOUND" ? "This saved draft no longer exists. Open Saved Drafts and resume it again."
           : "Failed to submit. Please try again."
         : "Failed to submit.";
     await ctx.reply(`❌ ${msg}`);
@@ -1358,12 +1368,20 @@ export async function handleResumePrDraft(ctx: Context, prId: string) {
       materialRequestId: pr.materialRequestId,
       mrNumber: pr.materialRequest.mrNumber,
       projectName: pr.materialRequest.projectName,
+      projectType: pr.materialRequest.projectType ?? undefined,
+      boq: pr.materialRequest.boq ?? undefined,
+      requestDate: pr.materialRequest.requestDate.toISOString(),
+      requestedBy: pr.materialRequest.requesterName ?? pr.materialRequest.requestedBy.fullName,
       supplierName: pr.supplierName,
+      supplierCompanyName: pr.supplierCompanyName ?? undefined,
       supplierPhone: pr.supplierPhone ?? undefined,
+      supplierBankName: pr.supplierBankName ?? undefined,
+      accountNumber: pr.accountNumber ?? undefined,
       supplierId: pr.supplierId ?? undefined,
+      vatStatus: pr.vatStatus,
       items: draftItems,
       _prId: prId,
-    } as any,
+    },
     undefined,
     "purchase"
   );

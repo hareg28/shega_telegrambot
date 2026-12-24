@@ -39,7 +39,14 @@ export async function savePurchaseRequestDraft(
   if (!mr) throw new Error("INVALID_MR_STATUS");
 
   const totals = calculateTotals(activeItems);
-  const prNumber = await generatePrNumber();
+  const existingDraft = data._prId
+    ? await prisma.purchaseRequest.findFirst({
+        where: { id: data._prId, purchaserId, status: "DRAFT" },
+        select: { id: true, prNumber: true },
+      })
+    : null;
+  if (data._prId && !existingDraft) throw new Error("DRAFT_NOT_FOUND");
+  const prNumber = existingDraft?.prNumber ?? await generatePrNumber();
 
   let supplier = await prisma.supplier.findFirst({
     where: { name: { equals: data.supplierName.trim(), mode: "insensitive" } },
@@ -57,13 +64,12 @@ export async function savePurchaseRequestDraft(
     appendSupplierRow(supplier).catch(console.error);
   }
 
-  const pr = await prisma.purchaseRequest.create({
-    data: {
-      prNumber,
+  const pr = await prisma.$transaction(async (tx) => {
+    const purchaseData = {
       materialRequestId: mr.id,
       purchaserId,
       supplierId: supplier?.id,
-      supplierName: data.supplierName.trim(),
+      supplierName: data.supplierName!.trim(),
       supplierCompanyName: data.supplierCompanyName,
       supplierPhone: data.supplierPhone,
       supplierBankName: data.supplierBankName,
@@ -72,7 +78,7 @@ export async function savePurchaseRequestDraft(
       vatAmount: totals.vatAmount,
       grandTotal: totals.grandTotal,
       vatStatus: totals.computedVatStatus,
-      status: "DRAFT",
+      status: "DRAFT" as const,
       items: {
         create: activeItems.map((item) => ({
           itemName: item.itemName,
@@ -89,8 +95,20 @@ export async function savePurchaseRequestDraft(
           lineId: item.lineId,
         })),
       },
-    },
-    include: { items: true, purchaser: true },
+    };
+
+    if (existingDraft) {
+      await tx.purchaseRequestItem.deleteMany({ where: { purchaseId: existingDraft.id } });
+      return tx.purchaseRequest.update({
+        where: { id: existingDraft.id },
+        data: purchaseData,
+        include: { items: true, purchaser: true },
+      });
+    }
+    return tx.purchaseRequest.create({
+      data: { prNumber, ...purchaseData },
+      include: { items: true, purchaser: true },
+    });
   });
 
   await clearDraft(telegramId);
@@ -180,7 +198,14 @@ export async function submitPurchaseRequest(
   }
 
   const totals = calculateTotals(activeItems);
-  const prNumber = await generatePrNumber();
+  const existingDraft = data._prId
+    ? await prisma.purchaseRequest.findFirst({
+        where: { id: data._prId, purchaserId, status: "DRAFT" },
+        select: { id: true, prNumber: true },
+      })
+    : null;
+  if (data._prId && !existingDraft) throw new Error("DRAFT_NOT_FOUND");
+  const prNumber = existingDraft?.prNumber ?? await generatePrNumber();
 
   let supplier = await prisma.supplier.findFirst({
     where: { name: { equals: data.supplierName.trim(), mode: "insensitive" } },
@@ -199,41 +224,61 @@ export async function submitPurchaseRequest(
   }
 
   const purchase = await prisma.$transaction(async (tx) => {
-    const pr = await tx.purchaseRequest.create({
-      data: {
-        prNumber,
-        materialRequestId: mr.id,
-        purchaserId,
-        supplierId: supplier!.id,
-        supplierName: data.supplierName!.trim(),
-        supplierCompanyName: data.supplierCompanyName,
-        supplierPhone: data.supplierPhone,
-        supplierBankName: data.supplierBankName,
-        accountNumber: data.accountNumber,
-        subtotal: totals.subtotal,
-        vatAmount: totals.vatAmount,
-        grandTotal: totals.grandTotal,
-        vatStatus: totals.computedVatStatus,
-        status: "PENDING_APPROVAL",
-        items: {
-          create: activeItems.map((item) => ({
-            itemName: item.itemName,
-            quantity: item.quantity,
-            unit: item.unit,
-            unitPrice: item.unitPrice,
-            priceType: item.priceType,
-            discountPct: item.discountPct,
-            discountAmount: item.discountAmount,
-            vatPct: item.vatPct,
-            vatAmount: item.vatAmount,
-            amount: item.amount,
-            materialRequestItemId: item.materialItemId,
-            lineId: item.lineId,
-          })),
-        },
+    const purchaseData = {
+      materialRequestId: mr.id,
+      purchaserId,
+      supplierId: supplier!.id,
+      supplierName: data.supplierName!.trim(),
+      supplierCompanyName: data.supplierCompanyName,
+      supplierPhone: data.supplierPhone,
+      supplierBankName: data.supplierBankName,
+      accountNumber: data.accountNumber,
+      subtotal: totals.subtotal,
+      vatAmount: totals.vatAmount,
+      grandTotal: totals.grandTotal,
+      vatStatus: totals.computedVatStatus,
+      status: "PENDING_APPROVAL" as const,
+      approvedById: null,
+      approvalDate: null,
+      rejectionReason: null,
+      purchasedDate: null,
+      paymentStatus: "UNPAID" as const,
+      paymentMethod: null,
+      paidAt: null,
+      paidById: null,
+      paymentReference: null,
+      items: {
+        create: activeItems.map((item) => ({
+          itemName: item.itemName,
+          quantity: item.quantity,
+          unit: item.unit,
+          unitPrice: item.unitPrice,
+          priceType: item.priceType,
+          discountPct: item.discountPct,
+          discountAmount: item.discountAmount,
+          vatPct: item.vatPct,
+          vatAmount: item.vatAmount,
+          amount: item.amount,
+          materialRequestItemId: item.materialItemId,
+          lineId: item.lineId,
+        })),
       },
-      include: { items: true, purchaser: true },
-    });
+    };
+
+    let pr;
+    if (existingDraft) {
+      await tx.purchaseRequestItem.deleteMany({ where: { purchaseId: existingDraft.id } });
+      pr = await tx.purchaseRequest.update({
+        where: { id: existingDraft.id },
+        data: purchaseData,
+        include: { items: true, purchaser: true },
+      });
+    } else {
+      pr = await tx.purchaseRequest.create({
+        data: { prNumber, ...purchaseData },
+        include: { items: true, purchaser: true },
+      });
+    }
 
     await tx.materialRequest.update({
       where: { id: mr.id },

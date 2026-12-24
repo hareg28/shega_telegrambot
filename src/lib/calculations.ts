@@ -39,6 +39,7 @@ export interface DraftData {
   boq?: string;
   requestedBy?: string;
   prNumber?: string;
+  _prId?: string;
   requestDate?: string;
   // Supplier fields
   supplierName?: string;
