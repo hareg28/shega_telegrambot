@@ -569,13 +569,13 @@ export function financePaymentActionKeyboard(prId: string, _grandTotal?: number)
     .text("💵 Cash", `finance_pay:CASH:${prId}`)
     .text("📝 Check", `finance_pay:CHECK:${prId}`)
     .row()
-    .text("💳 Credit (Loan)", `finance_pay:CARD:${prId}`)
+    .text("💳 Credit", `finance_pay:CARD:${prId}`)
     .row()
     .text("📋 View PR Details", `pr_view:${prId}`);
 }
 
 export function financeConfirmPaymentKeyboard(prId: string, method: "CASH" | "CHECK" | "CARD"): InlineKeyboard {
-  const label = method === "CASH" ? "Cash" : method === "CHECK" ? "Check" : "Credit (Loan)";
+  const label = method === "CASH" ? "Cash" : method === "CHECK" ? "Check" : "Credit";
   return new InlineKeyboard()
     .text(`✅ Confirm ${label} Payment`, `finance_confirm:${method}:${prId}`)
     .row()

@@ -140,7 +140,7 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
   }
 
   if (pr.paymentStatus === "PAID") {
-    const paidMethod = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit (Loan)";
+    const paidMethod = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit";
     await ctx.reply(`ℹ️ PR *${pr.prNumber}* has already been paid via ${paidMethod}.`, {
       parse_mode: "Markdown",
     });
@@ -177,7 +177,7 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
     return;
   }
 
-  const methodLabel = method === "CASH" ? "💵 Cash" : "💳 Credit (Loan)";
+  const methodLabel = method === "CASH" ? "💵 Cash" : "💳 Credit";
   await ctx.reply(
     `${methodLabel} <b>Payment Confirmation</b>\n\n` +
     `PR No.: <b>${esc(pr.prNumber)}</b>\n` +
@@ -248,7 +248,7 @@ export async function handleFinanceConfirmPayment(
 
   await clearDraft(BigInt(from.id));
 
-  const methodText = method === "CASH" ? "💵 Cash" : method === "CHECK" ? "📝 Check" : "💳 Credit (Loan)";
+  const methodText = method === "CASH" ? "💵 Cash" : method === "CHECK" ? "📝 Check" : "💳 Credit";
   const refText = paymentReference ? ` (Ref: <code>${esc(paymentReference)}</code>)` : "";
   await ctx.reply(
     `✅ <b>Payment Recorded Successfully!</b>\n\n` +
