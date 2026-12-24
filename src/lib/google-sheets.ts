@@ -131,6 +131,7 @@ const PR_HEADERS = [
   "Supplier Phone",    // Q
   "PR Line ID",        // R
   "Payment Status",    // S
+  "Payment Method",    // T
 ];
 
 const SUPPLIER_SHEET = "Supplier Information";
@@ -775,6 +776,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
         pr.supplierPhone || "",                       // Q — Supplier Phone
         (item as any).lineId || "",                   // R — PR Line ID
         pr.paymentStatus === "PAID" ? "Paid" : "Unpaid", // S — Payment Status
+        formatPaymentMethod(pr.paymentMethod),          // T — Payment Method
       ]);
     }
   }
@@ -782,7 +784,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   try {
     await sheets.spreadsheets.values.clear({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:S`,
+      range: `${PR_SHEET}!A2:T`,
     });
   } catch (err) {
     console.error("Error clearing PR sheet:", err);
@@ -791,7 +793,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   if (prRows.length > 0) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:S${prRows.length + 1}`,
+      range: `${PR_SHEET}!A2:T${prRows.length + 1}`,
       valueInputOption: "USER_ENTERED",
       requestBody: { values: prRows },
     });
@@ -863,6 +865,7 @@ export async function upsertPurchaseRequestRows(
         pr.supplierPhone ?? "",                       // Q — Supplier Phone
         (item as any).lineId ?? "",                            // R — PR Line ID
         pr.paymentStatus === "PAID" ? "Paid" : "Unpaid", // S — Payment Status
+        formatPaymentMethod(pr.paymentMethod),          // T — Payment Method
       ]);
     }
 
@@ -900,6 +903,15 @@ function formatPrStatus(status: string): string {
     case "APPROVED": return "Approved";
     case "REJECTED": return "Rejected";
     default: return "Pending";
+  }
+}
+
+function formatPaymentMethod(method: string | null | undefined): string {
+  switch (method) {
+    case "CASH": return "Cash";
+    case "CHECK": return "Check";
+    case "CARD": return "Credit (Loan)";
+    default: return "";
   }
 }
 

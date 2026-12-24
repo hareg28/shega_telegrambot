@@ -330,7 +330,7 @@ export async function generatePaymentReceiptPdf(pr: any): Promise<Buffer> {
       [label("Receipt No."), { text: receiptNumber(pr) }, label("Payment Status"), { text: pr.paymentStatus === "PAID" ? "Paid" : "Unpaid" }],
       [label("Purchase Request"), { text: asText(pr.prNumber) }, label("Material Request"), { text: asText(pr.materialRequest?.mrNumber) }],
       [label("Project"), { text: asText(pr.materialRequest?.projectName) }, label("Date Paid"), { text: pr.paidAt ? formatDate(pr.paidAt) : "—" }],
-      [label("Supplier"), { text: asText(pr.supplierName) }, label("Payment Method"), { text: pr.paymentMethod === "CASH" ? "Cash" : pr.paymentMethod === "CHECK" ? "Check" : pr.paymentMethod === "CARD" ? "Credit Card" : "—" }],
+      [label("Supplier"), { text: asText(pr.supplierName) }, label("Payment Method"), { text: pr.paymentMethod === "CASH" ? "Cash" : pr.paymentMethod === "CHECK" ? "Check" : pr.paymentMethod === "CARD" ? "Credit (Loan)" : "—" }],
       [label("Reference"), { text: asText(pr.paymentReference) }, label("Processed By"), { text: asText(pr.paidBy?.fullName) }],
     ], [105, 160, 105, 157], CONTENT_TOP + 32);
 

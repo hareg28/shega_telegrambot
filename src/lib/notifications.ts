@@ -267,7 +267,7 @@ function formatMrSummaryHtml(
           ? "✅ Completed"
           : statusLabel(purchase.status);
   const paymentStatus = purchase?.paymentStatus === "PAID"
-    ? `✅ Paid${purchase.paymentMethod ? ` (${purchase.paymentMethod === "CASH" ? "Cash" : purchase.paymentMethod === "CHECK" ? "Check" : "Credit Card"})` : ""}`
+    ? `✅ Paid${purchase.paymentMethod ? ` (${purchase.paymentMethod === "CASH" ? "Cash" : purchase.paymentMethod === "CHECK" ? "Check" : "Credit (Loan)"})` : ""}`
     : "⏳ Pending Finance";
   text += `\n💳 <b>Purchase Status:</b> ${esc(purchaseStatus)}\n`;
   text += `💳 <b>Payment Status:</b> ${esc(paymentStatus)}\n\n`;
@@ -307,7 +307,7 @@ function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | 
   text += `👉 VAT Amount:     <b>ETB ${formatMoney(decimalToNumber(pr.vatAmount))}</b>\n`;
   text += `👉 Total with VAT: <b>ETB ${formatMoney(decimalToNumber(pr.grandTotal))}</b>\n\n`;
   const paid = pr.paymentStatus === "PAID";
-  const method = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit Card";
+  const method = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit (Loan)";
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
   text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;

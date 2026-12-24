@@ -314,7 +314,7 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
 
   const paid = activePr && (activePr as any).paymentStatus === "PAID";
   const activePaymentMethod = (activePr as any)?.paymentMethod;
-  const payMethod = activePaymentMethod === "CASH" ? "💵 Cash" : activePaymentMethod === "CHECK" ? "📝 Check" : "💳 Credit Card";
+  const payMethod = activePaymentMethod === "CASH" ? "💵 Cash" : activePaymentMethod === "CHECK" ? "📝 Check" : "💳 Credit (Loan)";
   const purchaseStatus = activePr ? statusLabel(activePr.status) : "⏳ Pending purchase";
   text += `💳 <b>Purchase Status:</b> ${esc(purchaseStatus)}\n`;
   text += `💳 <b>Payment Status:</b> ${paid ? `✅ <b>Paid</b> (${payMethod})` : "⏳ Pending Finance"}\n\n`;
@@ -368,7 +368,7 @@ export function formatPrListItem(
   const mrLabel = pr.materialRequest?.mrNumber ? ` | MR: ${pr.materialRequest.mrNumber}` : "";
   const isPaid = (pr as any).paymentStatus === "PAID";
   const payLabel = isPaid
-    ? ` | 💳 Paid (${(pr as any).paymentMethod === "CASH" ? "Cash" : (pr as any).paymentMethod === "CHECK" ? "Check" : "Credit Card"})`
+    ? ` | 💳 Paid (${(pr as any).paymentMethod === "CASH" ? "Cash" : (pr as any).paymentMethod === "CHECK" ? "Check" : "Credit (Loan)"})`
     : " | 💳 Unpaid";
 
   return `${statusEmoji} *${pr.prNumber}* — ${pr.materialRequest?.projectName || "—"}\n   ${statusLabel(pr.status)}${mrLabel}${payLabel}`;
@@ -386,7 +386,7 @@ export function formatPrDetails(pr: any): string {
   text += `📄 MR No. : <b>${esc(cleanMrNumber(pr.materialRequest?.mrNumber || "—"))}</b>\n`;
   text += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n`;
   const isPaid = pr.paymentStatus === "PAID";
-  const payMethod = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : pr.paymentMethod === "CARD" ? "💳 Credit Card" : "—";
+  const payMethod = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : pr.paymentMethod === "CARD" ? "💳 Credit (Loan)" : "—";
   if (isPaid && pr.paidAt) {
     text += `📅 Paid Date: <b>${formatDate(pr.paidAt)}</b>\n`;
   }
