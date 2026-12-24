@@ -130,6 +130,7 @@ const PR_HEADERS = [
   "Supplier Name",     // P
   "Supplier Phone",    // Q
   "PR Line ID",        // R
+  "Payment Status",    // S
 ];
 
 const SUPPLIER_SHEET = "Supplier Information";
@@ -743,6 +744,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
         pr.supplierName,                              // P — Supplier Name
         pr.supplierPhone || "",                       // Q — Supplier Phone
         (item as any).lineId || "",                   // R — PR Line ID
+        pr.paymentStatus === "PAID" ? "Paid" : "Unpaid", // S — Payment Status
       ]);
     }
   }
@@ -750,7 +752,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   try {
     await sheets.spreadsheets.values.clear({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:R`,
+      range: `${PR_SHEET}!A2:S`,
     });
   } catch (err) {
     console.error("Error clearing PR sheet:", err);
@@ -759,7 +761,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   if (prRows.length > 0) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:R${prRows.length + 1}`,
+      range: `${PR_SHEET}!A2:S${prRows.length + 1}`,
       valueInputOption: "USER_ENTERED",
       requestBody: { values: prRows },
     });
@@ -830,6 +832,7 @@ export async function upsertPurchaseRequestRows(
         pr.supplierName,                              // P — Supplier Name
         pr.supplierPhone ?? "",                       // Q — Supplier Phone
         (item as any).lineId ?? "",                            // R — PR Line ID
+        pr.paymentStatus === "PAID" ? "Paid" : "Unpaid", // S — Payment Status
       ]);
     }
 

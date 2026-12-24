@@ -564,18 +564,24 @@ export function deliveryUpdateKeyboard(prId: string): InlineKeyboard {
     .text("⚠️ Mark Delayed", `delivery_delayed:${prId}`);
 }
 
-export function financePaymentActionKeyboard(prId: string, grandTotal: number): InlineKeyboard {
-  const kb = new InlineKeyboard();
-  const method = grandTotal < 50000 ? "CASH" : "CHECK";
-  kb.text(method === "CASH" ? "💵 Pay via Cash" : "📝 Pay via Check", `finance_pay:${method}:${prId}`)
-    .row();
-  kb.text("📋 View PR Details", `pr_view:${prId}`);
-  return kb;
+export function financePaymentActionKeyboard(prId: string, _grandTotal?: number): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("💵 Cash", `finance_pay:CASH:${prId}`)
+    .text("📝 Check", `finance_pay:CHECK:${prId}`)
+    .row()
+    .text("💳 Credit Card", `finance_pay:CARD:${prId}`)
+    .row()
+    .text("📋 View PR Details", `pr_view:${prId}`);
 }
 
-export function financeConfirmPaymentKeyboard(prId: string, method: "CASH" | "CHECK"): InlineKeyboard {
+export function financeConfirmPaymentKeyboard(prId: string, method: "CASH" | "CHECK" | "CARD"): InlineKeyboard {
+  const label = method === "CASH" ? "Cash" : method === "CHECK" ? "Check" : "Credit Card";
   return new InlineKeyboard()
-    .text(`✅ Confirm ${method === "CASH" ? "Cash" : "Check"} Payment`, `finance_confirm:${method}:${prId}`)
+    .text(`✅ Confirm ${label} Payment`, `finance_confirm:${method}:${prId}`)
     .row()
     .text("❌ Cancel", "finance_cancel");
+}
+
+export function paymentReceiptKeyboard(prId: string): InlineKeyboard {
+  return new InlineKeyboard().text("🧾 Download Receipt", `payment_receipt:${prId}`);
 }

@@ -313,5 +313,56 @@ export async function generateMaterialRequestPdf(mr: MRFull): Promise<Buffer> {
   });
 }
 
+export async function generatePaymentReceiptPdf(pr: any): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ margin: PAGE_MARGIN, size: "A4", bufferPages: true });
+    const chunks: Buffer[] = [];
+    doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+
+    const label = (text: string): Cell => ({ text, bold: true, fill: LABEL_FILL, color: NAVY });
+    doc.font("Helvetica-Bold").fontSize(15).fillColor(NAVY).text("PAYMENT RECEIPT", PAGE_MARGIN, CONTENT_TOP, {
+      width: CONTENT_WIDTH,
+      align: "center",
+    });
+    let y = drawTable(doc, [
+      [label("Receipt No."), { text: receiptNumber(pr) }, label("Payment Status"), { text: pr.paymentStatus === "PAID" ? "Paid" : "Unpaid" }],
+      [label("Purchase Request"), { text: asText(pr.prNumber) }, label("Material Request"), { text: asText(pr.materialRequest?.mrNumber) }],
+      [label("Project"), { text: asText(pr.materialRequest?.projectName) }, label("Date Paid"), { text: pr.paidAt ? formatDate(pr.paidAt) : "—" }],
+      [label("Supplier"), { text: asText(pr.supplierName) }, label("Payment Method"), { text: pr.paymentMethod === "CASH" ? "Cash" : pr.paymentMethod === "CHECK" ? "Check" : pr.paymentMethod === "CARD" ? "Credit Card" : "—" }],
+      [label("Reference"), { text: asText(pr.paymentReference) }, label("Processed By"), { text: asText(pr.paidBy?.fullName) }],
+    ], [105, 160, 105, 157], CONTENT_TOP + 32);
+
+    y = sectionTitle(doc, "PURCHASED MATERIALS", y + 13);
+    const itemHeader: Cell[] = [
+      { text: "No.", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Description", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Qty", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Unit", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Amount (ETB)", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    ];
+    y = drawTable(doc, [
+      itemHeader,
+      ...(pr.items ?? []).map((item: any, index: number): Cell[] => [
+        { text: String(index + 1), align: "center" },
+        { text: asText(item.itemName) },
+        { text: String(decimalToNumber(item.quantity)), align: "right" },
+        { text: asText(item.unit), align: "center" },
+        { text: formatMoney(item.amount), align: "right" },
+      ]),
+    ], [30, 255, 55, 65, 122], y, itemHeader);
+
+    y = sectionTitle(doc, "PAYMENT SUMMARY", y + 13);
+    drawTable(doc, [
+      [label("Subtotal"), { text: `ETB ${formatMoney(pr.subtotal)}`, align: "right" }],
+      [label("VAT"), { text: `ETB ${formatMoney(pr.vatAmount)}`, align: "right" }],
+      [{ text: "TOTAL PAID", bold: true, fill: NAVY, color: "#FFFFFF" }, { text: `ETB ${formatMoney(pr.grandTotal)}`, bold: true, fill: NAVY, color: "#FFFFFF", align: "right" }],
+    ], [190, 337], y + 4);
+    drawHeaderAndFooter(doc);
+    doc.end();
+  });
+}
+
 /** @deprecated Use generateMaterialRequestPdf */
 export const generatePurchaseRequestPdf = generateMaterialRequestPdf;

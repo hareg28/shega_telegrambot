@@ -59,6 +59,7 @@ export interface DraftData {
   _activeMrDraftId?: string;
   editingItemIndex?: number;
   method?: string;
+  paymentReference?: string;
   total?: number;
   // Per-item edit state
   _currentItemName?: string;

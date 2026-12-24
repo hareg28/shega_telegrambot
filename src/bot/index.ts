@@ -120,6 +120,7 @@ import {
   handlePaymentHistory,
   handleFinancePayCallback,
   handleFinanceConfirmPayment,
+  handleDownloadPaymentReceipt,
   handleFinanceDraftMessage,
 } from "./handlers/finance";
 import { MENU_LABELS } from "./keyboards";
@@ -649,16 +650,20 @@ export function createBot(): Bot {
     }
     if (data.startsWith("finance_pay:")) {
       const parts = data.replace("finance_pay:", "").split(":");
-      const method = parts[0] as "CASH" | "CHECK";
+      const method = parts[0] as "CASH" | "CHECK" | "CARD";
       const prId = parts.slice(1).join(":");
       await handleFinancePayCallback(ctx, method, prId);
       return;
     }
     if (data.startsWith("finance_confirm:")) {
       const parts = data.replace("finance_confirm:", "").split(":");
-      const method = parts[0] as "CASH" | "CHECK";
+      const method = parts[0] as "CASH" | "CHECK" | "CARD";
       const prId = parts.slice(1).join(":");
       await handleFinanceConfirmPayment(ctx, method, prId);
+      return;
+    }
+    if (data.startsWith("payment_receipt:")) {
+      await handleDownloadPaymentReceipt(ctx, data.replace("payment_receipt:", ""));
       return;
     }
     if (data === "finance_cancel") {

@@ -294,7 +294,7 @@ function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | 
   text += `👉 VAT Amount:     <b>ETB ${formatMoney(decimalToNumber(pr.vatAmount))}</b>\n`;
   text += `👉 Total with VAT: <b>ETB ${formatMoney(decimalToNumber(pr.grandTotal))}</b>\n\n`;
   const paid = pr.paymentStatus === "PAID";
-  const method = pr.paymentMethod === "CASH" ? "💵 Cash" : "📝 Check";
+  const method = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit Card";
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
   text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
@@ -566,7 +566,7 @@ export async function notifyPaymentCompleted(prId: string, paidByUserId: string)
   const msg = `💳 <b>Payment Completed</b>\n\n` +
     `${formatPurchaseSummaryHtml(pr.materialRequest, pr, undefined, pr.approvedBy?.fullName)}` +
     `\n\n👤 Processed By: <b>${esc(payerName)}</b>` +
-    (pr.paymentReference ? `\n🔖 Reference/Check #: <b>${esc(pr.paymentReference)}</b>` : "");
+    (pr.paymentReference ? `\n🔖 Payment Reference: <b>${esc(pr.paymentReference)}</b>` : "");
 
   // Notify Purchaser
   if (pr.purchaser?.telegramId) {

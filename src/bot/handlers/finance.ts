@@ -1,5 +1,4 @@
-import type { Context } from "grammy";
-import { InlineKeyboard } from "grammy";
+import { InputFile, InlineKeyboard, type Context } from "grammy";
 import prisma from "@/lib/prisma";
 import { requireFinance, hasRole, requireUser } from "@/lib/auth";
 import { formatPrDetails, formatPrListItem } from "../formatters";
@@ -8,6 +7,7 @@ import {
   cancelKeyboard,
   financePaymentActionKeyboard,
   financeConfirmPaymentKeyboard,
+  paymentReceiptKeyboard,
 } from "../keyboards";
 import {
   setDraftStep,
@@ -18,6 +18,8 @@ import {
 } from "../drafts";
 import { decimalToNumber, formatMoney, formatDate } from "@/lib/calculations";
 import { notifyPaymentCompleted } from "@/lib/notifications";
+import { upsertPurchaseRequestRows } from "@/lib/google-sheets";
+import { generatePaymentReceiptPdf } from "@/lib/export/pdf";
 
 function esc(str: string | null | undefined): string {
   if (!str) return "";
@@ -62,14 +64,9 @@ export async function handlePendingPayments(ctx: Context) {
 
   for (const pr of pendingPrs) {
     const total = decimalToNumber(pr.grandTotal);
-    const isCash = total < 50000;
-    const ruleHint = isCash
-      ? "💡 Amount &lt; 50,000 ETB → Pay by <b>💵 Cash</b>"
-      : "💡 Amount ≥ 50,000 ETB → Pay by <b>📝 Check</b>";
-
     const text =
       `${formatPrDetails(pr)}\n\n` +
-      `${ruleHint}`;
+      `Choose how this payment was made:`;
 
     await ctx.reply(text, {
       parse_mode: "HTML",
@@ -115,12 +112,15 @@ export async function handlePaymentHistory(ctx: Context) {
   for (const pr of paidPrs) {
     await ctx.reply(formatPrDetails(pr), {
       parse_mode: "HTML",
-      reply_markup: new InlineKeyboard().text("📋 View Details", `pr_view:${pr.id}`),
+      reply_markup: new InlineKeyboard()
+        .text("🧾 Download Receipt", `payment_receipt:${pr.id}`)
+        .row()
+        .text("📋 View Details", `pr_view:${pr.id}`),
     });
   }
 }
 
-export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "CHECK", prId: string) {
+export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "CHECK" | "CARD", prId: string) {
   const from = ctx.from;
   if (!from) return;
 
@@ -140,23 +140,15 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
   }
 
   if (pr.paymentStatus === "PAID") {
-    await ctx.reply(`ℹ️ PR *${pr.prNumber}* has already been paid via ${pr.paymentMethod === "CASH" ? "💵 Cash" : "📝 Check"}.`, {
+    const paidMethod = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit Card";
+    await ctx.reply(`ℹ️ PR *${pr.prNumber}* has already been paid via ${paidMethod}.`, {
       parse_mode: "Markdown",
     });
     return;
   }
 
   const total = decimalToNumber(pr.grandTotal);
-  const requiredMethod = total < 50000 ? "CASH" : "CHECK";
-  if (method !== requiredMethod) {
-    await ctx.reply(
-      `❌ This payment must be made by ${requiredMethod === "CASH" ? "cash" : "check"} because the total is ETB ${formatMoney(total)}.`
-    );
-    return;
-  }
-
   if (method === "CHECK") {
-    // Prompt for Check # / Reference
     await upsertDraft(
       BigInt(from.id),
       "awaiting_check_reference",
@@ -176,7 +168,7 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
       `🎯 Supplier: <b>${esc(pr.supplierName)}</b>\n` +
       `💰 Amount: <b>ETB ${formatMoney(total)}</b>\n\n` +
       `Please enter the <b>Check Number</b> or <b>Bank Reference Number</b>:\n` +
-      `<i>(or type /skip to record without a check number, or click Cancel)</i>`,
+      `<i>(or type /skip if there is no reference)</i>`,
       {
         parse_mode: "HTML",
         reply_markup: cancelKeyboard(),
@@ -185,24 +177,24 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
     return;
   }
 
-  // Cash payment confirmation
+  const methodLabel = method === "CASH" ? "💵 Cash" : "💳 Credit Card";
   await ctx.reply(
-    `💵 <b>Confirm Cash Payment</b>\n\n` +
+    `${methodLabel} <b>Payment Confirmation</b>\n\n` +
     `PR No.: <b>${esc(pr.prNumber)}</b>\n` +
     `📁 Project: <b>${esc(pr.materialRequest?.projectName || "—")}</b>\n` +
     `🎯 Supplier: <b>${esc(pr.supplierName)}</b>\n` +
     `💰 Total: <b>ETB ${formatMoney(total)}</b>\n\n` +
-    `Are you sure you want to mark this purchase as <b>Paid via Cash</b>?`,
+    `Confirm that this purchase was paid via <b>${methodLabel}</b>.`,
     {
       parse_mode: "HTML",
-      reply_markup: financeConfirmPaymentKeyboard(prId, "CASH"),
+      reply_markup: financeConfirmPaymentKeyboard(prId, method),
     }
   );
 }
 
 export async function handleFinanceConfirmPayment(
   ctx: Context,
-  method: "CASH" | "CHECK",
+  method: "CASH" | "CHECK" | "CARD",
   prId: string,
   reference?: string
 ) {
@@ -210,7 +202,7 @@ export async function handleFinanceConfirmPayment(
   if (!from) return;
 
   const user = await requireFinance(BigInt(from.id));
-  await ctx.answerCallbackQuery?.().catch(() => {});
+  if (ctx.callbackQuery) await ctx.answerCallbackQuery().catch(() => {});
 
   const pr = await prisma.purchaseRequest.findUnique({
     where: { id: prId },
@@ -228,30 +220,36 @@ export async function handleFinanceConfirmPayment(
   }
 
   const total = decimalToNumber(pr.grandTotal);
-  const requiredMethod = total < 50000 ? "CASH" : "CHECK";
-  if (method !== requiredMethod) {
-    await ctx.reply(
-      `❌ This payment must be made by ${requiredMethod === "CASH" ? "cash" : "check"} because the total is ETB ${formatMoney(total)}.`
-    );
-    return;
+  let paymentReference = reference?.trim() || undefined;
+  if (method === "CHECK" && !paymentReference) {
+    const draft = await getDraft(BigInt(from.id));
+    const data = getDraftData(draft);
+    if (data.prId === prId && data.method === "CHECK") paymentReference = data.paymentReference?.trim() || undefined;
   }
 
   const now = new Date();
-  await prisma.purchaseRequest.update({
+  const updatedPr = await prisma.purchaseRequest.update({
     where: { id: prId },
     data: {
       paymentStatus: "PAID",
       paymentMethod: method,
       paidAt: now,
       paidById: user.id,
-      paymentReference: reference?.trim() || null,
+      paymentReference: paymentReference ?? null,
+    },
+    include: {
+      items: true,
+      purchaser: true,
+      approvedBy: true,
+      paidBy: true,
+      materialRequest: { include: { requestedBy: true, items: true } },
     },
   });
 
   await clearDraft(BigInt(from.id));
 
-  const methodText = method === "CASH" ? "💵 Cash" : "📝 Check";
-  const refText = reference?.trim() ? ` (Ref: <code>${esc(reference.trim())}</code>)` : "";
+  const methodText = method === "CASH" ? "💵 Cash" : method === "CHECK" ? "📝 Check" : "💳 Credit Card";
+  const refText = paymentReference ? ` (Ref: <code>${esc(paymentReference)}</code>)` : "";
   await ctx.reply(
     `✅ <b>Payment Recorded Successfully!</b>\n\n` +
     `PR No.: <b>${esc(pr.prNumber)}</b>\n` +
@@ -261,9 +259,14 @@ export async function handleFinanceConfirmPayment(
     `Purchaser and Administrators have been notified.`,
     {
       parse_mode: "HTML",
-      reply_markup: mainMenuKeyboard(user),
+      reply_markup: paymentReceiptKeyboard(prId),
     }
   );
+  await ctx.reply("Finance menu:", { reply_markup: mainMenuKeyboard(user) });
+
+  await upsertPurchaseRequestRows(updatedPr as any).catch((error) => {
+    console.error("Failed to sync PR payment statuses to Google Sheets:", error);
+  });
 
   // Notify Purchaser and Admin
   await notifyPaymentCompleted(prId, user.id).catch(console.error);
@@ -277,13 +280,77 @@ export async function handleFinanceDraftMessage(ctx: Context, text: string) {
   if (!draft) return;
   const draftData = getDraftData(draft);
   const prId = draftData?.prId;
-  const method = (draftData?.method || "CHECK") as "CASH" | "CHECK";
+  const method = (draftData?.method || "CHECK") as "CASH" | "CHECK" | "CARD";
 
   if (!prId) {
     await clearDraft(BigInt(from.id));
     return;
   }
 
-  const reference = text.trim().toLowerCase() === "/skip" ? undefined : text.trim();
-  await handleFinanceConfirmPayment(ctx, method, prId, reference);
+  if (text.trim() === "❌ Cancel" || text.trim().toLowerCase() === "/cancel") {
+    await clearDraft(BigInt(from.id));
+    const user = await requireFinance(BigInt(from.id));
+    await ctx.reply("❌ Payment cancelled.", { reply_markup: mainMenuKeyboard(user) });
+    return;
+  }
+
+  if (draft.step === "awaiting_payment_confirmation") {
+    await ctx.reply("Use the Confirm Payment or Cancel button to continue.");
+    return;
+  }
+
+  const paymentReference = text.trim().toLowerCase() === "/skip" ? "" : text.trim();
+  await upsertDraft(
+    BigInt(from.id),
+    "awaiting_payment_confirmation",
+    { ...draftData, paymentReference },
+    draft.userId ?? undefined,
+    "finance"
+  );
+  const pr = await prisma.purchaseRequest.findUnique({
+    where: { id: prId },
+    include: { materialRequest: { select: { projectName: true } } },
+  });
+  if (!pr) {
+    await clearDraft(BigInt(from.id));
+    await ctx.reply("❌ Purchase request not found. Please reopen Pending Payments.");
+    return;
+  }
+  const referenceText = paymentReference ? `\nReference: <b>${esc(paymentReference)}</b>` : "\nReference: <i>Not provided</i>";
+  await ctx.reply(
+    `📝 <b>Confirm Check Payment</b>\n\n` +
+      `PR No.: <b>${esc(pr.prNumber)}</b>\n` +
+      `Project: <b>${esc(pr.materialRequest.projectName)}</b>\n` +
+      `Amount: <b>ETB ${formatMoney(pr.grandTotal)}</b>${referenceText}\n\n` +
+      `Confirm to record this payment as Paid.`,
+    { parse_mode: "HTML", reply_markup: financeConfirmPaymentKeyboard(prId, "CHECK") }
+  );
+}
+
+export async function handleDownloadPaymentReceipt(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "FINANCE", "ADMINISTRATOR", "VIEWER", "PURCHASER")) {
+    await ctx.answerCallbackQuery({ text: "Access denied" }).catch(() => {});
+    return;
+  }
+  const pr = await prisma.purchaseRequest.findUnique({
+    where: { id: prId },
+    include: {
+      items: true,
+      paidBy: true,
+      materialRequest: { include: { requestedBy: true, items: true } },
+    },
+  });
+  if (!pr || pr.paymentStatus !== "PAID") {
+    await ctx.answerCallbackQuery({ text: "Paid receipt not found" }).catch(() => {});
+    await ctx.reply("❌ A receipt is available after the payment is recorded as Paid.");
+    return;
+  }
+  await ctx.answerCallbackQuery({ text: "Preparing receipt…" }).catch(() => {});
+  const pdf = await generatePaymentReceiptPdf(pr);
+  await ctx.replyWithDocument(new InputFile(pdf, `${pr.prNumber}-payment-receipt.pdf`), {
+    caption: `🧾 Payment receipt for ${pr.prNumber}`,
+  });
 }
