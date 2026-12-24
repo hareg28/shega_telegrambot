@@ -315,7 +315,8 @@ export function excludeItemKeyboard(itemCount: number, items: Array<{ itemName: 
   for (let i = 0; i < itemCount; i++) {
     const isExcluded = items[i]?.unitPrice === 0;
     const icon = isExcluded ? "⏳ Waiting" : "✅ Included";
-    kb.text(`${icon}: #${i + 1} ${items[i]?.itemName ?? ""}`.slice(0, 30), `exclude_item:${i}`).row();
+    const itemName = (items[i]?.itemName ?? "").replace(/^\s*\[[^\]]+\]\s*/, "");
+    kb.text(`${icon}: #${i + 1} ${itemName}`.slice(0, 30), `exclude_item:${i}`).row();
   }
   kb.text("⬅️ Back to Menu", "exclude_item:done");
   return kb;

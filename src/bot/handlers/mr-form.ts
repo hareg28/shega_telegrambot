@@ -11,7 +11,7 @@ import {
   getDraftData,
   updateDraftData,
 } from "../drafts";
-import { formatMrDraftReview, formatMaterialItemList } from "../formatters";
+import { cleanBoqItemName, formatMrDraftReview, formatMaterialItemList } from "../formatters";
 import {
   cancelKeyboard,
   projectTypeKeyboard,
@@ -1430,14 +1430,14 @@ export async function handleEditItemCallback(ctx: Context, index: number) {
   const item = items[index];
   await updateDraftData(BigInt(from.id), {
     editingItemIndex: index,
-    _currentItemName: item.itemName,
+    _currentItemName: cleanBoqItemName(item.itemName),
     _currentQuantity: item.quantity,
     _currentUnit: item.unit,
   });
   await ctx.answerCallbackQuery();
   await ctx.reply(
     `Editing material #${index + 1}:\n` +
-      `Current: *${item.itemName}* — ${item.quantity} ${item.unit}\n\n` +
+      `Current: *${cleanBoqItemName(item.itemName)}* — ${item.quantity} ${item.unit}\n\n` +
       `What would you like to edit?`,
     { 
       parse_mode: "Markdown", 
@@ -1468,7 +1468,7 @@ export async function handleEditItemActionCallback(ctx: Context, action: string,
     case "name":
       await setDraftStep(BigInt(from.id), "edit_item_name");
       await ctx.reply(
-        `Enter new name for material #${index + 1} (current: ${item.itemName}):`,
+        `Enter new name for material #${index + 1} (current: ${cleanBoqItemName(item.itemName)}):`,
         { parse_mode: "Markdown", reply_markup: cancelKeyboard() }
       );
       break;
@@ -1490,7 +1490,7 @@ export async function handleEditItemActionCallback(ctx: Context, action: string,
       await setDraftStep(BigInt(from.id), "edit_item_all");
       await ctx.reply(
         `Edit material #${index + 1}:\n` +
-          `Current: *${item.itemName}* — ${item.quantity} ${item.unit}\n\n` +
+          `Current: *${cleanBoqItemName(item.itemName)}* — ${item.quantity} ${item.unit}\n\n` +
           `Enter new values in this format: Name, Quantity, Unit`,
         { parse_mode: "Markdown", reply_markup: cancelKeyboard() }
       );

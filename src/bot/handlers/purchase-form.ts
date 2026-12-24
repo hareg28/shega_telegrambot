@@ -27,6 +27,7 @@ import {
   updateDraftData,
 } from "../drafts";
 import {
+  cleanBoqItemName,
   formatPurchaseDraftReview,
   formatPurchaseItemList,
   formatMrListItem,
@@ -487,7 +488,7 @@ async function handlePurchaseItemsMenuAction(
         await updateDraftData(BigInt(from.id), { editingItemIndex: 0 });
         await setDraftStep(BigInt(from.id), "set_price");
         await ctx.reply(
-          `Enter <b>Unit Price</b> (ETB) for <b>${items[0].itemName}</b>:`,
+          `Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[0].itemName)}</b>:`,
           { parse_mode: "HTML", reply_markup: cancelKeyboard() }
         );
       }
@@ -504,7 +505,7 @@ async function handlePurchaseItemsMenuAction(
     case "📝 Enter All Prices at Once": {
       const freshDraft = await getDraft(BigInt(from.id));
       const freshItems = (getDraftData(freshDraft).items ?? []) as PurchaseDraftItem[];
-      const itemList = freshItems.map((it, i) => `${i + 1}. ${it.itemName} (${it.quantity} ${it.unit})`).join("\n");
+      const itemList = freshItems.map((it, i) => `${i + 1}. ${cleanBoqItemName(it.itemName)} (${it.quantity} ${it.unit})`).join("\n");
       await setDraftStep(BigInt(from.id), "set_price_batch");
       await ctx.reply(
         `<b>Enter prices separated by commas</b>\n\n${itemList}\n\n` +
@@ -518,7 +519,7 @@ async function handlePurchaseItemsMenuAction(
       await updateDraftData(BigInt(from.id), { editingItemIndex: 0 });
       await setDraftStep(BigInt(from.id), "set_price_each");
       await ctx.reply(
-        `Enter <b>Unit Price</b> (ETB) for <b>${items[0].itemName}</b>:`,
+        `Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[0].itemName)}</b>:`,
         { parse_mode: "HTML", reply_markup: cancelKeyboard() }
       );
       return true;
@@ -1009,7 +1010,7 @@ async function handleSetPriceInput(
   await setDraftStep(BigInt(from.id), "set_vat_yn");
 
   await ctx.reply(
-    `💰 Price saved for <b>${item?.itemName}</b>: <b>ETB ${formatMoney(price)}</b>\n\n` +
+    `💰 Price saved for <b>${cleanBoqItemName(item?.itemName ?? "")}</b>: <b>ETB ${formatMoney(price)}</b>\n\n` +
       `Choose VAT once for <b>all materials</b> in this purchase request:`,
     { parse_mode: "HTML", reply_markup: vatYesNoKeyboard() }
   );
@@ -1145,8 +1146,8 @@ async function handleSequentialPriceInput(
       editingItemIndex: nextIndex,
     });
     await ctx.reply(
-      `✅ Price saved for <b>${items[index].itemName}</b>: ETB ${formatMoney(price)}\n\n` +
-        `Enter <b>Unit Price</b> (ETB) for <b>${items[nextIndex].itemName}</b>:`,
+      `✅ Price saved for <b>${cleanBoqItemName(items[index].itemName)}</b>: ETB ${formatMoney(price)}\n\n` +
+        `Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[nextIndex].itemName)}</b>:`,
       { parse_mode: "HTML", reply_markup: cancelKeyboard() }
     );
     return true;
@@ -1205,7 +1206,7 @@ async function handleEditQtyInput(
 
   await updateDraftData(BigInt(from.id), { items, editingItemIndex: undefined });
   await setDraftStep(BigInt(from.id), "purchase_items_menu");
-  await ctx.reply(`✅ Quantity updated for <b>${item.itemName}</b>: ${qty} ${item.unit}`, {
+  await ctx.reply(`✅ Quantity updated for <b>${cleanBoqItemName(item.itemName)}</b>: ${qty} ${item.unit}`, {
     parse_mode: "HTML",
   });
   await showPurchaseItemsMenu(ctx, { ...draftData, items });
@@ -1367,7 +1368,7 @@ export async function handleExcludeItemCallback(ctx: Context, rawArg: string) {
     items[idx].amount = 0;
     items[idx].vatAmount = 0;
     await updateDraftData(BigInt(from.id), { items });
-    await ctx.answerCallbackQuery({ text: `⏳ Added to waiting list: ${items[idx].itemName}` });
+    await ctx.answerCallbackQuery({ text: `⏳ Added to waiting list: ${cleanBoqItemName(items[idx].itemName)}` });
   } else {
     await ctx.answerCallbackQuery({ text: "Use '💰 Set Prices' to set price and include" });
   }
@@ -1397,7 +1398,7 @@ export async function handleEditQtyCallback(ctx: Context, index: number) {
   await ctx.answerCallbackQuery();
   // NO unit prompt — unit is preserved from original item
   await ctx.reply(
-    `Enter new quantity for <b>${items[index].itemName}</b> (current: ${items[index].quantity} ${items[index].unit}):`,
+    `Enter new quantity for <b>${cleanBoqItemName(items[index].itemName)}</b> (current: ${items[index].quantity} ${items[index].unit}):`,
     { parse_mode: "HTML", reply_markup: cancelKeyboard() }
   );
 }
@@ -1421,7 +1422,7 @@ export async function handleSetPriceCallback(ctx: Context, index: number) {
   await setDraftStep(BigInt(from.id), "set_price");
   await ctx.answerCallbackQuery();
   await ctx.reply(
-    `Enter <b>Unit Price</b> (ETB) for <b>${items[index].itemName}</b>:`,
+    `Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[index].itemName)}</b>:`,
     { parse_mode: "HTML", reply_markup: cancelKeyboard() }
   );
 }

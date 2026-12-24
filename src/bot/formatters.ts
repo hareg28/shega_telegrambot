@@ -60,6 +60,10 @@ function cleanPrNumber(prNumber: string): string {
   return prNumber.replace(/^PR-/i, "");
 }
 
+export function cleanBoqItemName(itemName: string): string {
+  return itemName.replace(/^\s*\[[^\]]+\]\s*/, "").trim();
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // MR Draft Review
 // ──────────────────────────────────────────────────────────────────────────────
@@ -87,7 +91,7 @@ export function formatMrDraftReview(data: DraftData): string {
   sectionsMap.forEach((secItems, secName) => {
     text += `📦 <b>BOQ — ${esc(secName)}</b>\n\n`;
     secItems.forEach((item, i) => {
-      text += `${i + 1}. <b>${esc(item.itemName)}</b> — ${safeNumber(item.quantity)} ${esc(item.unit ?? "pcs")}\n`;
+      text += `${i + 1}. <b>${esc(cleanBoqItemName(item.itemName))}</b> — ${safeNumber(item.quantity)} ${esc(item.unit ?? "pcs")}\n`;
     });
     text += `\n`;
   });
@@ -144,7 +148,7 @@ export function formatPurchaseDraftReview(data: DraftData): string {
     const itemVat = safeNumber(item.vatAmount);
     const baseAmt = roundMoney(itemTotal - itemVat);
 
-    text += `${i + 1}. <b>${esc(item.itemName)}</b> — ${qty} ${esc(item.unit ?? "pcs")}\n`;
+    text += `${i + 1}. <b>${esc(cleanBoqItemName(item.itemName))}</b> — ${qty} ${esc(item.unit ?? "pcs")}\n`;
     text += `   💰 Price: ${qty} × ${formatMoney(price)} = ETB <b>${formatMoney(baseAmt)}</b>\n`;
     });
     text += "\n";
@@ -178,7 +182,7 @@ export function formatMaterialItemList(items: MaterialDraftItem[]): string {
   return items
     .map(
       (item, i) =>
-        `${i + 1}. <b>${esc(item.itemName)}</b>\n   📦 ${safeNumber(item.quantity)} ${esc(item.unit ?? "pcs")}`
+        `${i + 1}. <b>${esc(cleanBoqItemName(item.itemName))}</b>\n   📦 ${safeNumber(item.quantity)} ${esc(item.unit ?? "pcs")}`
     )
     .join("\n\n");
 }
@@ -200,9 +204,9 @@ export function formatPurchaseItemList(items: PurchaseDraftItem[]): string {
       const statusIcon = isPriced ? "✅" : "⏳";
       const priceType = item.priceType ?? "Excluding VAT";
       return isPriced
-        ? `${statusIcon} ${i + 1}. <b>${esc(item.itemName)}</b> — ${qty} ${esc(item.unit ?? "pcs")}\n` +
+        ? `${statusIcon} ${i + 1}. <b>${esc(cleanBoqItemName(item.itemName))}</b> — ${qty} ${esc(item.unit ?? "pcs")}\n` +
           `   💰 Price: ${qty} × ${formatMoney(price)} = ETB ${formatMoney(baseAmt)}`
-        : `${statusIcon} ${i + 1}. <b>${esc(item.itemName)}</b> — ${qty} ${esc(item.unit ?? "pcs")} — <i>Price not set</i>`;
+        : `${statusIcon} ${i + 1}. <b>${esc(cleanBoqItemName(item.itemName))}</b> — ${qty} ${esc(item.unit ?? "pcs")} — <i>Price not set</i>`;
     })
     .join("\n\n");
 }
@@ -210,11 +214,11 @@ export function formatPurchaseItemList(items: PurchaseDraftItem[]): string {
 
 function extractBoqSectionAndName(item: { itemName: string; boqSection?: string | null }): { section?: string; cleanName: string } {
   if (item.boqSection) {
-    return { section: item.boqSection, cleanName: item.itemName.replace(/^\[.*?\]\s*/, "") };
+    return { section: item.boqSection, cleanName: cleanBoqItemName(item.itemName) };
   }
   const match = item.itemName.match(/^\[(.*?)\]\s*(.+)$/);
   if (match) {
-    return { section: match[1], cleanName: match[2] };
+    return { section: match[1], cleanName: cleanBoqItemName(item.itemName) };
   }
   return { section: undefined, cleanName: item.itemName };
 }
