@@ -1,6 +1,10 @@
 import { Bot, InlineKeyboard } from "grammy";
 import prisma from "./prisma";
-import { getAdminTelegramIds, getNotificationGroupChatId } from "./config";
+import {
+  getAdminTelegramIds,
+  getMrNotificationGroupChatId,
+  getPrNotificationGroupChatId,
+} from "./config";
 import {
   formatDate,
   formatMoney,
@@ -84,19 +88,12 @@ async function sendMessage(telegramId: bigint | number, text: string, replyMarku
 
 type GroupMessageDetails = { chatId: string; messageIds: number[] };
 
-async function resolveNotificationGroupChatId(): Promise<bigint | null> {
-  let candidate = getNotificationGroupChatId();
-
-  if (!candidate) {
-    const previous = await prisma.activityLog.findFirst({
-      where: { action: "GROUP_STATUS_MESSAGE" },
-      orderBy: { createdAt: "desc" },
-    });
-    const chatId = (previous?.details as GroupMessageDetails | null)?.chatId;
-    if (chatId && /^-?\d+$/.test(chatId)) {
-      candidate = BigInt(chatId);
-    }
-  }
+async function resolveNotificationGroupChatId(
+  entityType: "MaterialRequest" | "PurchaseRequest"
+): Promise<bigint | null> {
+  let candidate = entityType === "MaterialRequest"
+    ? getMrNotificationGroupChatId()
+    : getPrNotificationGroupChatId();
 
   if (!candidate) return null;
 
@@ -123,9 +120,12 @@ async function resolveNotificationGroupChatId(): Promise<bigint | null> {
  * bot restart without a new database table.
  */
 async function sendGroupUpdate(entityType: "MaterialRequest" | "PurchaseRequest", entityId: string, text: string) {
-  const groupId = await resolveNotificationGroupChatId();
+  const groupId = await resolveNotificationGroupChatId(entityType);
   if (!groupId) {
-    console.warn(`Group notification skipped for ${entityType} ${entityId}: TELEGRAM_NOTIFICATION_GROUP_ID is not configured`);
+    const variable = entityType === "MaterialRequest"
+      ? "TELEGRAM_MR_NOTIFICATION_GROUP_ID"
+      : "TELEGRAM_PR_NOTIFICATION_GROUP_ID";
+    console.warn(`Group notification skipped for ${entityType} ${entityId}: ${variable} is not configured`);
     return;
   }
   // Telegram caps a message at 4,096 characters. Split between complete lines so

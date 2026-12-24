@@ -94,7 +94,8 @@ Required variables:
 | `ADMIN_TELEGRAM_IDS` | Comma-separated admin Telegram user IDs |
 | `WEBHOOK_URL` | Public app URL (e.g. `https://your-app.vercel.app`) |
 | `WEBHOOK_SECRET` | Secret token for webhook verification |
-| `TELEGRAM_NOTIFICATION_GROUP_ID` | Optional group/supergroup chat ID for full pending, approved, and rejected MR/PR updates |
+| `TELEGRAM_MR_NOTIFICATION_GROUP_ID` | Optional group/supergroup chat ID for MR updates |
+| `TELEGRAM_PR_NOTIFICATION_GROUP_ID` | Optional group/supergroup chat ID for PR updates |
 
 Optional:
 
@@ -106,7 +107,7 @@ Optional:
 
 Get your Telegram ID from [@userinfobot](https://t.me/userinfobot).
 
-To send workflow updates to a group, add the bot to that group and set `TELEGRAM_NOTIFICATION_GROUP_ID` to its numeric chat ID (typically beginning with `-100`). The bot continues its normal direct notifications as well.
+To send workflow updates to separate groups, add the bot to each group and set `TELEGRAM_MR_NOTIFICATION_GROUP_ID` and `TELEGRAM_PR_NOTIFICATION_GROUP_ID` to their numeric chat IDs (typically beginning with `-100`). MR updates go only to the MR group; PR updates go only to the PR group. The bot continues its normal direct notifications as well.
 
 ### 3. Initialize database
 
@@ -150,7 +151,8 @@ WEBHOOK_SECRET=...
 DATABASE_URL=...
 GOOGLE_SERVICE_ACCOUNT_JSON=...
 GOOGLE_SHEET_ID=...
-TELEGRAM_NOTIFICATION_GROUP_ID=-100...
+TELEGRAM_MR_NOTIFICATION_GROUP_ID=-100...
+TELEGRAM_PR_NOTIFICATION_GROUP_ID=-100...
 ```
 
 Do not run `npm run bot:polling` on a production machine after the webhook is registered. Local polling intentionally removes the Telegram webhook, so the polling script now refuses to run unless `BOT_MODE=polling` is explicitly set.

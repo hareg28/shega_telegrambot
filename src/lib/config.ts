@@ -24,15 +24,26 @@ export function getViewerTelegramIds(): bigint[] {
   return parseTelegramIds(process.env.VIEWER_TELEGRAM_IDS);
 }
 
-/** Optional Telegram group/supergroup used for operational request updates. */
-export function getNotificationGroupChatId(): bigint | null {
-  const raw = process.env.TELEGRAM_NOTIFICATION_GROUP_ID?.trim();
-  if (!raw || !/^-?\d+$/.test(raw)) return null;
+function parseOptionalChatId(raw: string | undefined): bigint | null {
+  const value = raw?.trim();
+  if (!value || !/^-?\d+$/.test(value)) return null;
   try {
-    return BigInt(raw);
+    return BigInt(value);
   } catch {
     return null;
   }
+}
+
+/** Optional Telegram group/supergroup used for MR visibility updates. */
+export function getMrNotificationGroupChatId(): bigint | null {
+  return parseOptionalChatId(
+    process.env.TELEGRAM_MR_NOTIFICATION_GROUP_ID ?? process.env.TELEGRAM_NOTIFICATION_GROUP_ID
+  );
+}
+
+/** Optional Telegram group/supergroup used for PR visibility updates. */
+export function getPrNotificationGroupChatId(): bigint | null {
+  return parseOptionalChatId(process.env.TELEGRAM_PR_NOTIFICATION_GROUP_ID);
 }
 
 export function resolveRoleFromTelegramId(telegramId: bigint): UserRole {
