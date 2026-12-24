@@ -276,7 +276,7 @@ function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | 
   text += `🏗 Project Type: <b>${esc(mr.projectType ?? "—")}</b>\n`;
   text += `📁 Project: <b>${esc(mr.projectName)}</b>\n`;
   text += `📄 MR No. : <b>${esc(cleanMrNumber(mr.mrNumber))}</b>\n`;
-  text += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n`;
+  text += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n\n`;
   text += `🎯 <b>Supplier Information</b>\n`;
   text += `👤 Name: <b>${esc(pr.supplierName ?? "—")}</b>\n`;
   text += `🏢 Company Name: <b>${esc(pr.supplierCompanyName ?? "—")}</b>\n`;
