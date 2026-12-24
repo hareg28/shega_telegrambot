@@ -1,10 +1,14 @@
-import type { Context } from "grammy";
+import { InlineKeyboard, type Context } from "grammy";
 import prisma from "@/lib/prisma";
 import { requireUser, hasRole } from "@/lib/auth";
 import { parseNumberInput, validateUnit, type DraftData, type MaterialDraftItem } from "@/lib/calculations";
 import { submitMaterialRequest, resubmitReturnedMaterialRequest } from "@/lib/material-request";
 import {
+  deleteSavedMrDraft,
   getDraft,
+  getSavedMrDrafts,
+  resumeSavedMrDraft,
+  saveMrDraftSnapshot,
   upsertDraft,
   setDraftStep,
   clearDraft,
@@ -44,12 +48,6 @@ export async function startNewMaterialRequest(ctx: Context) {
 
   // Auto-fill requester name from DB
   const requesterName = user.fullName?.trim() || from.username || `User ${from.id}`;
-  const existingDraft = await getDraft(BigInt(from.id));
-  if (existingDraft?.flowType === "mr" && existingDraft.step === "mr_saved") {
-    await ctx.reply("You have a saved MR draft. Resume it from 📝 Resume MR Draft, or cancel it before starting a new request.");
-    return;
-  }
-
   await upsertDraft(
     BigInt(from.id),
     "project_type",
@@ -647,8 +645,8 @@ async function handleItemsMenuAction(
       return handleSubmit(ctx, data);
 
     case "💾 Save as Draft":
-      await setDraftStep(BigInt(from.id), "mr_saved");
-      await ctx.reply("💾 Material Request saved as a draft. You can resume and edit it from the main menu.", {
+      await saveMrDraftSnapshot(BigInt(from.id));
+      await ctx.reply("💾 Material Request saved. Open 💾 Saved Drafts from the menu to resume it later.", {
         reply_markup: mainMenuKeyboard(await requireUser(BigInt(from.id))),
       });
       return true;
@@ -678,19 +676,67 @@ async function handleItemsMenuAction(
   }
 }
 
-export async function handleResumeMrDraft(ctx: Context) {
+export async function handleSavedMrDrafts(ctx: Context) {
   const from = ctx.from;
   if (!from) return;
-  const draft = await getDraft(BigInt(from.id));
-  if (!draft || draft.flowType !== "mr" || draft.step !== "mr_saved") {
+  const drafts = await getSavedMrDrafts(BigInt(from.id));
+  if (drafts.length === 0) {
+    await ctx.reply("📋 You have no saved Material Request drafts.");
+    return;
+  }
+
+  await ctx.reply(`📋 <b>Saved Material Request Drafts</b> (${drafts.length})`, { parse_mode: "HTML" });
+  for (const saved of drafts) {
+    const data = saved.data;
+    const keyboard = new InlineKeyboard()
+      .text("▶️ Resume", `resume_mr_saved:${saved.id}`)
+      .text("🗑 Delete", `delete_mr_saved:${saved.id}`);
+    await ctx.reply(
+      `📝 <b>${data.projectName || "Material Request"}</b>\n` +
+        `Project type: ${data.projectType || "—"}\n` +
+        `Materials: ${(data.items ?? []).length}\n` +
+        `Saved: ${new Date(saved.savedAt).toLocaleDateString("en-GB")}`,
+      { parse_mode: "HTML", reply_markup: keyboard }
+    );
+  }
+}
+
+export async function handleResumeMrDraft(ctx: Context, draftId?: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const telegramId = BigInt(from.id);
+  const activeDraft = await getDraft(telegramId);
+  if (activeDraft && activeDraft.step !== "idle" && activeDraft.step !== "mr_saved") {
+    await ctx.answerCallbackQuery({ text: "Save or finish the current draft first." }).catch(() => {});
+    await ctx.reply("Save or finish your current draft before resuming another one.");
+    return;
+  }
+
+  const drafts = await getSavedMrDrafts(telegramId);
+  const selected = draftId ? drafts.find((saved) => saved.id === draftId) : drafts[drafts.length - 1];
+  if (!selected) {
+    await ctx.answerCallbackQuery({ text: "Draft not found" }).catch(() => {});
     await ctx.reply("You don't have a saved MR draft.");
     return;
   }
-  await setDraftStep(BigInt(from.id), "review");
+  const draft = await resumeSavedMrDraft(telegramId, selected.id);
+  if (!draft) {
+    await ctx.answerCallbackQuery({ text: "Draft not found" }).catch(() => {});
+    return;
+  }
+  await ctx.answerCallbackQuery().catch(() => {});
   await ctx.reply(formatMrDraftReview(getDraftData(draft)), {
     parse_mode: "HTML",
     reply_markup: mrReviewKeyboard(),
   });
+}
+
+export async function handleDeleteSavedMrDraft(ctx: Context, draftId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const deleted = await deleteSavedMrDraft(BigInt(from.id), draftId);
+  await ctx.answerCallbackQuery({ text: deleted ? "Draft deleted" : "Draft not found" }).catch(() => {});
+  if (deleted) await ctx.editMessageText("🗑 Material Request draft deleted.").catch(() => {});
 }
 
 export async function handleEditReturnedMr(ctx: Context, mrId: string) {

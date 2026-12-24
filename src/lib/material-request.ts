@@ -13,6 +13,7 @@ import {
 } from "@/lib/notifications";
 import { logActivity } from "@/lib/activity-log";
 import type { RequestStatus } from "@prisma/client";
+import { clearDraft } from "@/bot/drafts";
 
 export async function submitMaterialRequest(
   userId: string,
@@ -78,7 +79,7 @@ export async function submitMaterialRequest(
     },
   });
 
-  await prisma.formDraft.deleteMany({ where: { telegramId } });
+  await clearDraft(telegramId, { consumeResumedMrDraft: true });
 
   // Sync to Google Sheets Sheet 1 (Material Requests) and notify simultaneously
   const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
@@ -136,7 +137,7 @@ export async function resubmitReturnedMaterialRequest(userId: string, telegramId
     await tx.approvalHistory.create({ data: { materialRequestId: mrId, action: "MR_SUBMITTED", performedById: userId } });
     return tx.materialRequest.findUniqueOrThrow({ where: { id: mrId }, include: { items: true, requestedBy: true } });
   });
-  await prisma.formDraft.deleteMany({ where: { telegramId } });
+  await clearDraft(telegramId);
   const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");
   await Promise.allSettled([
     upsertMaterialRequestRows(updated as any).catch(console.error),

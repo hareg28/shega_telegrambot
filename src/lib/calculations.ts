@@ -10,6 +10,7 @@ export interface MaterialDraftItem {
 }
 
 export interface PurchaseDraftItem extends MaterialDraftItem {
+  waitingList?: boolean;
   unitPrice: number;
   priceType: string;       // "Including VAT" | "Excluding VAT"
   vatPct: number;          // 15 or 0
@@ -54,6 +55,8 @@ export interface DraftData {
   // Purchase & Payment fields
   vatStatus?: string;
   items?: MaterialDraftItem[] | PurchaseDraftItem[];
+  _savedMrDrafts?: Array<{ id: string; savedAt: string; data: DraftData }>;
+  _activeMrDraftId?: string;
   editingItemIndex?: number;
   method?: string;
   total?: number;

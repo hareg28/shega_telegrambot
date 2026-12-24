@@ -7,13 +7,17 @@ export function mainMenuKeyboard(user: User): Keyboard {
 
   if (role === "REQUESTER" || role === "ADMINISTRATOR") {
     kb.text(MENU_LABELS.NEW_MR).text(MENU_LABELS.MY_REQUESTS).row();
-    kb.text(MENU_LABELS.RESUME_MR_DRAFT).row();
     kb.text(MENU_LABELS.STATUS).text(MENU_LABELS.HELP);
+  }
+
+  if (role === "REQUESTER" || role === "PURCHASER" || role === "ADMINISTRATOR") {
+    kb.text(MENU_LABELS.SAVED_DRAFTS).row();
   }
 
   if (role === "PURCHASER" || role === "ADMINISTRATOR") {
     if (role === "ADMINISTRATOR") kb.row();
     kb.text(MENU_LABELS.APPROVED_MRS).text(MENU_LABELS.PENDING_PRS).row();
+    kb.text(MENU_LABELS.REMAINING_MATERIALS).row();
     kb.text(MENU_LABELS.PURCHASE_HISTORY).text(MENU_LABELS.STATUS);
     kb.row().text(MENU_LABELS.SUPPLIER_MASTER);
   }
@@ -151,6 +155,8 @@ export function approvedRequestsFilterKeyboard(): InlineKeyboard {
     .text("⏳ Pending", "ar_filter:pending")
     .text("🛒 Not Started", "ar_filter:approved")
     .row()
+    .text("📦 Remaining Items", "ar_filter:remaining")
+    .row()
     .text("✅ Completed", "ar_filter:completed")
     .text("❌ Rejected", "ar_filter:rejected")
     .row()
@@ -202,7 +208,7 @@ export function purchaseItemsMenuKeyboard(): Keyboard {
     .text("✏️ Edit Quantity")
     .text("💰 Set Prices")
     .row()
-    .text("⏳ Waiting List / Include")
+    .text("☑ Select Materials")
     .text("📋 Review Materials")
     .row()
     .text("📝 Bulk Enter Materials")
@@ -310,13 +316,14 @@ export function reopenReviewKeyboard(type: "mr" | "pr", id: string): InlineKeybo
     .text("❌ Cancel", "admin_cancel");
 }
 
-export function excludeItemKeyboard(itemCount: number, items: Array<{ itemName: string; unitPrice: number }>): InlineKeyboard {
+export function excludeItemKeyboard(itemCount: number, items: Array<{ itemName: string; unitPrice: number; waitingList?: boolean }>): InlineKeyboard {
   const kb = new InlineKeyboard();
   for (let i = 0; i < itemCount; i++) {
-    const isExcluded = items[i]?.unitPrice === 0;
-    const icon = isExcluded ? "⏳ Waiting" : "✅ Included";
+    const isWaiting = items[i]?.waitingList === true;
+    const icon = isWaiting ? "☐" : "☑";
     const itemName = (items[i]?.itemName ?? "").replace(/^\s*\[[^\]]+\]\s*/, "");
-    kb.text(`${icon}: #${i + 1} ${itemName}`.slice(0, 30), `exclude_item:${i}`).row();
+    const label = Array.from(`${icon} #${i + 1} ${itemName}`).slice(0, 58).join("");
+    kb.text(label, `exclude_item:${i}`).row();
   }
   kb.text("⬅️ Back to Menu", "exclude_item:done");
   return kb;
@@ -496,10 +503,12 @@ export function registerBoqProjectKeyboard(
 export const MENU_LABELS = {
   NEW_MR: "📋 New Material Request",
   RESUME_MR_DRAFT: "📝 Resume MR Draft",
+  SAVED_DRAFTS: "💾 Saved Drafts",
   MY_REQUESTS: "📄 My Requests",
   STATUS: "📊 Request Status",
   HELP: "ℹ️ Help",
   APPROVED_MRS: "🛒 Approved Requests",
+  REMAINING_MATERIALS: "📦 Remaining Materials",
   PENDING_PRS: "⏳ Pending Requests",
   PURCHASE_HISTORY: "📜 Purchase History",
   SUPPLIER_MASTER: "🏢 Supplier Master",

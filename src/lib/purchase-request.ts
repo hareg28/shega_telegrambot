@@ -16,6 +16,7 @@ import {
   appendSupplierRow,
 } from "@/lib/google-sheets";
 import { logActivity } from "@/lib/activity-log";
+import { clearDraft } from "@/bot/drafts";
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Save as Draft
@@ -27,7 +28,7 @@ export async function savePurchaseRequestDraft(
   data: DraftData
 ) {
   const items = (data.items ?? []) as PurchaseDraftItem[];
-  const activeItems = items.filter((item) => item.quantity > 0 && item.unitPrice > 0);
+  const activeItems = items.filter((item) => !item.waitingList && item.quantity > 0 && item.unitPrice > 0);
   if (activeItems.length === 0) throw new Error("NO_ITEMS");
   if (!data.materialRequestId) throw new Error("NO_MR");
   if (!data.supplierName?.trim()) throw new Error("NO_SUPPLIER");
@@ -92,7 +93,7 @@ export async function savePurchaseRequestDraft(
     include: { items: true, purchaser: true },
   });
 
-  await prisma.formDraft.deleteMany({ where: { telegramId } });
+  await clearDraft(telegramId);
   return pr;
 }
 
@@ -164,7 +165,7 @@ export async function submitPurchaseRequest(
   data: DraftData
 ) {
   const items = (data.items ?? []) as PurchaseDraftItem[];
-  const activeItems = items.filter((item) => item.quantity > 0 && item.unitPrice > 0);
+  const activeItems = items.filter((item) => !item.waitingList && item.quantity > 0 && item.unitPrice > 0);
   if (activeItems.length === 0) throw new Error("NO_ITEMS");
   if (!data.materialRequestId) throw new Error("NO_MR");
   if (!data.supplierName?.trim()) throw new Error("NO_SUPPLIER");
@@ -251,7 +252,7 @@ export async function submitPurchaseRequest(
     return pr;
   }, { timeout: 20000 });
 
-  await prisma.formDraft.deleteMany({ where: { telegramId } });
+  await clearDraft(telegramId);
 
   const full = await getPurchaseRequestById(purchase.id);
   await Promise.allSettled([

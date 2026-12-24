@@ -68,6 +68,8 @@ import {
 } from "./handlers/admin";
 import {
   startNewMaterialRequest,
+  handleSavedMrDrafts,
+  handleDeleteSavedMrDraft,
   handleResumeMrDraft,
   handleMrDraftMessage,
   handleRemoveItemCallback,
@@ -81,6 +83,7 @@ import {
 } from "./handlers/mr-form";
 import {
   handleApprovedRequests,
+  handleRemainingMaterialRequests,
   startPurchaseFromMr,
   handlePurchaseSupplierModeCallback,
   handlePurchaseDraftMessage,
@@ -94,6 +97,7 @@ import {
   handlePurchaseCancelCallback,
   handleResumePrDraft,
   handleDeletePrDraft,
+  handleDraftPurchaseRequests,
   handlePurchaseHistoryFilter,
   handlePendingPurchaseRequests,
   handlePrViewCallback,
@@ -236,11 +240,23 @@ export function createBot(): Bot {
   });
 
   bot.hears(MENU_LABELS.NEW_MR, startNewMaterialRequest);
-  bot.hears(MENU_LABELS.RESUME_MR_DRAFT, handleResumeMrDraft);
+  bot.hears(MENU_LABELS.RESUME_MR_DRAFT, (ctx) => handleResumeMrDraft(ctx));
+  bot.hears(MENU_LABELS.SAVED_DRAFTS, async (ctx) => {
+    const from = ctx.from;
+    if (!from) return;
+    const user = await requireUser(BigInt(from.id));
+    if (hasRole(user, "REQUESTER", "ADMINISTRATOR")) {
+      await handleSavedMrDrafts(ctx);
+    }
+    if (hasRole(user, "PURCHASER", "ADMINISTRATOR")) {
+      await handleDraftPurchaseRequests(ctx);
+    }
+  });
   bot.hears(MENU_LABELS.MY_REQUESTS, handleMyRequests);
   bot.hears(MENU_LABELS.STATUS, handleRequestStatus);
   bot.hears(MENU_LABELS.HELP, handleHelp);
   bot.hears(MENU_LABELS.APPROVED_MRS, handleApprovedRequests);
+  bot.hears(MENU_LABELS.REMAINING_MATERIALS, handleRemainingMaterialRequests);
   bot.hears(MENU_LABELS.PENDING_PRS, handlePendingPurchaseRequests);
   bot.hears(MENU_LABELS.PURCHASE_HISTORY, handlePurchaseHistory);
   bot.hears(MENU_LABELS.SUPPLIER_MASTER, handleSupplierMaster);
@@ -492,6 +508,14 @@ export function createBot(): Bot {
     }
     if (data.startsWith("resume_pr_draft:")) {
       await handleResumePrDraft(ctx, data.replace("resume_pr_draft:", ""));
+      return;
+    }
+    if (data.startsWith("resume_mr_saved:")) {
+      await handleResumeMrDraft(ctx, data.replace("resume_mr_saved:", ""));
+      return;
+    }
+    if (data.startsWith("delete_mr_saved:")) {
+      await handleDeleteSavedMrDraft(ctx, data.replace("delete_mr_saved:", ""));
       return;
     }
     if (data.startsWith("delete_pr_draft:")) {

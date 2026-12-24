@@ -111,7 +111,7 @@ export function formatMrDraftReview(data: DraftData): string {
 
 export function formatPurchaseDraftReview(data: DraftData): string {
   const allItems = (data.items ?? []) as PurchaseDraftItem[];
-  const items = allItems.filter((i) => safeNumber(i.unitPrice) > 0 && safeNumber(i.quantity) > 0);
+  const items = allItems.filter((i) => !i.waitingList && safeNumber(i.unitPrice) > 0 && safeNumber(i.quantity) > 0);
   const company = getCompanyName();
 
   // Use per-item amounts already computed via calculateItemTotals
@@ -155,8 +155,8 @@ export function formatPurchaseDraftReview(data: DraftData): string {
   });
 
   if (allItems.length > items.length) {
-    const excludedCount = allItems.length - items.length;
-    text += `\n<i>ℹ️ ${items.length} materials are included with this supplier. ${excludedCount} material(s) are on the waiting list and can be purchased through another supplier.</i>\n`;
+  const excludedCount = allItems.filter((item) => item.waitingList || safeNumber(item.unitPrice) <= 0).length;
+    text += `\n<i>ℹ️ ${items.length} materials are included with this supplier. ${excludedCount} material(s) are deferred and can be purchased later.</i>\n`;
   }
 
   text += `\n💰 <b>Cost Summary</b>\n\n`;
@@ -201,8 +201,11 @@ export function formatPurchaseItemList(items: PurchaseDraftItem[]): string {
       const vatAmt = safeNumber(item.vatAmount);
       const baseAmt = roundMoney(lineTotal - vatAmt);
       const isPriced = price > 0;
-      const statusIcon = isPriced ? "✅" : "⏳";
+      const statusIcon = item.waitingList ? "☐" : "☑";
       const priceType = item.priceType ?? "Excluding VAT";
+      if (item.waitingList) {
+        return `${statusIcon} ${i + 1}. <b>${esc(cleanBoqItemName(item.itemName))}</b> — ${qty} ${esc(item.unit ?? "pcs")}`;
+      }
       return isPriced
         ? `${statusIcon} ${i + 1}. <b>${esc(cleanBoqItemName(item.itemName))}</b> — ${qty} ${esc(item.unit ?? "pcs")}\n` +
           `   💰 Price: ${qty} × ${formatMoney(price)} = ETB ${formatMoney(baseAmt)}`

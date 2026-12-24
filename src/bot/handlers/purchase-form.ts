@@ -11,7 +11,7 @@ import {
   type DraftData,
   type PurchaseDraftItem,
 } from "@/lib/calculations";
-import { getMaterialRequestById, getApprovedMaterialRequests, hasRemainingItems } from "@/lib/material-request";
+import { getMaterialRequestById, getApprovedMaterialRequests } from "@/lib/material-request";
 import {
   submitPurchaseRequest,
   savePurchaseRequestDraft,
@@ -93,7 +93,7 @@ async function showApprovedRequestsFilters(ctx: Context) {
   });
 }
 
-async function showFilteredApprovedRequests(ctx: Context, options?: { status?: string | string[]; dateFrom?: Date; dateTo?: Date; onlyNotStarted?: boolean }) {
+async function showFilteredApprovedRequests(ctx: Context, options?: { status?: string | string[]; dateFrom?: Date; dateTo?: Date; onlyNotStarted?: boolean; onlyRemaining?: boolean }) {
   const from = ctx.from;
   if (!from) return;
 
@@ -105,7 +105,9 @@ async function showFilteredApprovedRequests(ctx: Context, options?: { status?: s
 
   const requests = await getApprovedMaterialRequests(15, options);
 
-  let filterText = options?.onlyNotStarted ? "Approved, purchase not started" : "All Requests";
+  let filterText = options?.onlyRemaining
+    ? "Requests with remaining materials"
+    : options?.onlyNotStarted ? "Approved, purchase not started" : "All Requests";
   if (options?.status && !options.onlyNotStarted) {
     const statusLabels: Record<string, string> = {
       PENDING_APPROVAL: "Pending Approval",
@@ -161,10 +163,14 @@ export async function handleApprovedRequests(ctx: Context) {
   await showApprovedRequestsFilters(ctx);
 }
 
+export async function handleRemainingMaterialRequests(ctx: Context) {
+  await showFilteredApprovedRequests(ctx, { onlyRemaining: true });
+}
+
 export async function handleApprovedRequestsFilter(ctx: Context, data: string) {
   await ctx.answerCallbackQuery();
   const now = new Date();
-  let options: { status?: string | string[]; dateFrom?: Date; dateTo?: Date; onlyNotStarted?: boolean } = {};
+  let options: { status?: string | string[]; dateFrom?: Date; dateTo?: Date; onlyNotStarted?: boolean; onlyRemaining?: boolean } = {};
 
   switch (data) {
     case "pending":
@@ -173,6 +179,9 @@ export async function handleApprovedRequestsFilter(ctx: Context, data: string) {
     case "approved":
       options.status = "APPROVED_FOR_PURCHASING";
       options.onlyNotStarted = true;
+      break;
+    case "remaining":
+      options.onlyRemaining = true;
       break;
     case "completed":
       options.status = "COMPLETED";
@@ -425,7 +434,7 @@ export async function handlePurchaseDraftMessage(
 
 async function showPurchaseItemsMenu(ctx: Context, data: DraftData) {
   const items = (data.items ?? []) as PurchaseDraftItem[];
-  const priced = items.filter((i) => i.amount > 0);
+  const priced = items.filter((i) => !i.waitingList && i.amount > 0);
 
   let summary = "";
   if (priced.length > 0) {
@@ -441,7 +450,7 @@ async function showPurchaseItemsMenu(ctx: Context, data: DraftData) {
 
   await ctx.reply(
     `📦 <b>Purchase Materials</b> — ${data.mrNumber}\n\n${formatPurchaseItemList(items)}${summary}\n` +
-    `Set unit prices for all items, then continue to supplier selection.`,
+    `Use the checklist to defer materials before pricing. Set prices for the checked materials, then continue to supplier selection.`,
     { parse_mode: "HTML", reply_markup: purchaseItemsMenuKeyboard() }
   );
 }
@@ -463,10 +472,10 @@ async function handlePurchaseItemsMenuAction(
       });
       return true;
 
-    case "⏳ Waiting List / Include":
+    case "☑ Select Materials":
       if (items.length === 0) { await ctx.reply("No items."); return true; }
       await ctx.reply(
-        "Select materials to put on the <b>Waiting List</b> for another supplier. Priced materials stay in this supplier's purchase request.",
+        "Toggle the checkbox to include a material in this purchase or defer it for later.",
         {
           parse_mode: "HTML",
           reply_markup: excludeItemKeyboard(items.length, items),
@@ -476,19 +485,25 @@ async function handlePurchaseItemsMenuAction(
 
     case "💰 Set Prices":
       if (items.length === 0) { await ctx.reply("No items."); return true; }
-      if (items.length >= 2) {
+      const priceableItems = items.map((item, index) => ({ item, index })).filter(({ item }) => !item.waitingList);
+      if (priceableItems.length === 0) {
+        await ctx.reply("Select at least one material in the checklist before setting prices.");
+        return true;
+      }
+      if (priceableItems.length >= 2) {
         // Offer batch or one-by-one
         await setDraftStep(BigInt(from.id), "price_mode_select");
         await ctx.reply(
-          `<b>Set Prices for ${items.length} items</b>\n\nChoose how to enter prices:`,
+          `<b>Set Prices for ${priceableItems.length} items</b>\n\nChoose how to enter prices:`,
           { parse_mode: "HTML", reply_markup: priceEntryModeKeyboard() }
         );
       } else {
         // Single item — go directly to price entry
-        await updateDraftData(BigInt(from.id), { editingItemIndex: 0 });
+        const itemIndex = priceableItems[0].index;
+        await updateDraftData(BigInt(from.id), { editingItemIndex: itemIndex });
         await setDraftStep(BigInt(from.id), "set_price");
         await ctx.reply(
-          `Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[0].itemName)}</b>:`,
+          `Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[itemIndex].itemName)}</b>:`,
           { parse_mode: "HTML", reply_markup: cancelKeyboard() }
         );
       }
@@ -505,21 +520,27 @@ async function handlePurchaseItemsMenuAction(
     case "📝 Enter All Prices at Once": {
       const freshDraft = await getDraft(BigInt(from.id));
       const freshItems = (getDraftData(freshDraft).items ?? []) as PurchaseDraftItem[];
-      const itemList = freshItems.map((it, i) => `${i + 1}. ${cleanBoqItemName(it.itemName)} (${it.quantity} ${it.unit})`).join("\n");
+      const priceableItems = freshItems.filter((item) => !item.waitingList);
+      const itemList = priceableItems.map((it, i) => `${i + 1}. ${cleanBoqItemName(it.itemName)} (${it.quantity} ${it.unit})`).join("\n");
       await setDraftStep(BigInt(from.id), "set_price_batch");
       await ctx.reply(
         `<b>Enter prices separated by commas</b>\n\n${itemList}\n\n` +
-        `Example: <code>500, 1200, 800</code>`,
+        `Example: <code>${priceableItems.map(() => "500").join(", ")}</code>`,
         { parse_mode: "HTML", reply_markup: cancelKeyboard() }
       );
       return true;
     }
 
     case "🔢 Set One by One":
-      await updateDraftData(BigInt(from.id), { editingItemIndex: 0 });
+      const firstPriceableIndex = items.findIndex((item) => !item.waitingList);
+      if (firstPriceableIndex < 0) {
+        await ctx.reply("Select at least one material in the checklist before setting prices.");
+        return true;
+      }
+      await updateDraftData(BigInt(from.id), { editingItemIndex: firstPriceableIndex });
       await setDraftStep(BigInt(from.id), "set_price_each");
       await ctx.reply(
-        `Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[0].itemName)}</b>:`,
+        `Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[firstPriceableIndex].itemName)}</b>:`,
         { parse_mode: "HTML", reply_markup: cancelKeyboard() }
       );
       return true;
@@ -529,7 +550,7 @@ async function handlePurchaseItemsMenuAction(
       return true;
 
     case "✅ Continue to Supplier": {
-      const activeItems = items.filter((i) => i.unitPrice > 0 && i.quantity > 0);
+      const activeItems = items.filter((i) => !i.waitingList && i.unitPrice > 0 && i.quantity > 0);
       if (activeItems.length === 0) {
         await ctx.reply("Please set unit prices for at least one material first.");
         return true;
@@ -1037,7 +1058,7 @@ async function handleSetVatYN(
     vatPct
   );
   const priceType = vatPct === 15 ? "Including VAT" : "Excluding VAT";
-  const pricedCount = items.filter((item) => item.unitPrice > 0).length;
+  const pricedCount = items.filter((item) => !item.waitingList && item.unitPrice > 0).length;
 
   await updateDraftData(BigInt(from.id), {
     items,
@@ -1070,11 +1091,14 @@ async function handleBatchPriceInput(
   const draft = await getDraft(BigInt(from.id));
   const draftData = getDraftData(draft);
   const items = (draftData.items ?? []) as PurchaseDraftItem[];
+  const priceableIndices = items.map((item, index) => ({ item, index }))
+    .filter(({ item }) => !item.waitingList)
+    .map(({ index }) => index);
 
   const parts = text.split(",").map((s) => s.trim());
-  if (parts.length !== items.length) {
+  if (parts.length !== priceableIndices.length) {
     await ctx.reply(
-      `⚠️ Please enter exactly <b>${items.length}</b> prices separated by commas.\n\nExample: <code>${items.map(() => "0").join(", ")}</code>`,
+      `⚠️ Please enter exactly <b>${priceableIndices.length}</b> prices separated by commas.\n\nExample: <code>${priceableIndices.map(() => "0").join(", ")}</code>`,
       { parse_mode: "HTML", reply_markup: cancelKeyboard() }
     );
     return true;
@@ -1093,12 +1117,15 @@ async function handleBatchPriceInput(
     prices.push(p);
   }
 
-  const pricedItems = items.map((item, index) => ({
-    ...item,
-    unitPrice: prices[index],
-    discountPct: 0,
-    discountAmount: 0,
-  }));
+  const pricedItems = [...items];
+  priceableIndices.forEach((itemIndex, priceIndex) => {
+    pricedItems[itemIndex] = {
+      ...pricedItems[itemIndex],
+      unitPrice: prices[priceIndex],
+      discountPct: 0,
+      discountAmount: 0,
+    };
+  });
 
   await updateDraftData(BigInt(from.id), {
     items: pricedItems,
@@ -1108,7 +1135,7 @@ async function handleBatchPriceInput(
   await setDraftStep(BigInt(from.id), "set_vat_yn");
 
   await ctx.reply(
-    `💰 Prices received for <b>${items.length}</b> materials.\n\n` +
+    `💰 Prices received for <b>${priceableIndices.length}</b> materials.\n\n` +
       `Choose VAT once for the whole purchase request:`,
     { parse_mode: "HTML", reply_markup: vatYesNoKeyboard() }
   );
@@ -1125,6 +1152,22 @@ async function handleSequentialPriceInput(
   const draftData = getDraftData(draft);
   const index = draftData.editingItemIndex ?? 0;
   const items = [...((draftData.items ?? []) as PurchaseDraftItem[])];
+  if (!items[index] || items[index].waitingList) {
+    const nextAvailableIndex = items.findIndex((item, itemIndex) => itemIndex >= index && !item.waitingList);
+    if (nextAvailableIndex < 0) {
+      await updateDraftData(BigInt(from.id), { editingItemIndex: undefined });
+      await setDraftStep(BigInt(from.id), "set_vat_yn");
+      await ctx.reply("No more checked materials need a price. Choose VAT for the priced materials:", {
+        reply_markup: vatYesNoKeyboard(),
+      });
+      return true;
+    }
+    await updateDraftData(BigInt(from.id), { editingItemIndex: nextAvailableIndex });
+    await ctx.reply(`Enter <b>Unit Price</b> (ETB) for <b>${cleanBoqItemName(items[nextAvailableIndex].itemName)}</b>:`, {
+      parse_mode: "HTML", reply_markup: cancelKeyboard(),
+    });
+    return true;
+  }
   const price = parseNumberInput(text);
 
   if (price === null || price <= 0) {
@@ -1139,8 +1182,14 @@ async function handleSequentialPriceInput(
     discountAmount: 0,
   };
 
-  const nextIndex = index + 1;
-  if (nextIndex < items.length) {
+  let nextIndex = -1;
+  for (let itemIndex = index + 1; itemIndex < items.length; itemIndex += 1) {
+    if (!items[itemIndex].waitingList) {
+      nextIndex = itemIndex;
+      break;
+    }
+  }
+  if (nextIndex >= 0) {
     await updateDraftData(BigInt(from.id), {
       items,
       editingItemIndex: nextIndex,
@@ -1240,14 +1289,14 @@ async function handlePurchaseSubmit(
     if (saveAsDraft) {
       const pr = await savePurchaseRequestDraft(user.id, BigInt(from.id), getDraftData(draft));
       await ctx.reply(
-        `💾 <b>Draft Saved!</b>\n\nPR Number: <b>${pr.prNumber}</b>\n\nYou can resume it later from "📋 Draft PRs".`,
+        `💾 <b>Draft Saved!</b>\n\nPR Number: <b>${pr.prNumber}</b>\n\nOpen 💾 Saved Drafts from the menu to resume it later.`,
         { parse_mode: "HTML", reply_markup: mainMenuKeyboard(user) }
       );
     } else {
       const pr = await submitPurchaseRequest(user.id, BigInt(from.id), getDraftData(draft));
-      const deferredCount = ((data.items ?? []) as PurchaseDraftItem[]).filter((item) => item.quantity > 0 && item.unitPrice <= 0).length;
+      const deferredCount = ((data.items ?? []) as PurchaseDraftItem[]).filter((item) => item.quantity > 0 && (item.waitingList || item.unitPrice <= 0)).length;
       await ctx.reply(
-        `✅ <b>Purchase Request Submitted!</b>\n\nPR Number: <b>${pr.prNumber}</b>\nStatus: Waiting for Final Approval\n\n${deferredCount > 0 ? `⏳ ${deferredCount} material(s) remain on the waiting list. Start another purchase from this MR when you find a supplier for them.\n\n` : ""}Administrator has been notified.`,
+        `✅ <b>Purchase Request Submitted!</b>\n\nPR Number: <b>${pr.prNumber}</b>\nStatus: Waiting for Final Approval\n\n${deferredCount > 0 ? `📦 ${deferredCount} material(s) were deferred. Use Remaining Materials in the menu to purchase them later.\n\n` : ""}Administrator has been notified.`,
         { parse_mode: "HTML", reply_markup: mainMenuKeyboard(user) }
       );
     }
@@ -1363,15 +1412,9 @@ export async function handleExcludeItemCallback(ctx: Context, rawArg: string) {
     return;
   }
 
-  if (items[idx].unitPrice > 0) {
-    items[idx].unitPrice = 0;
-    items[idx].amount = 0;
-    items[idx].vatAmount = 0;
-    await updateDraftData(BigInt(from.id), { items });
-    await ctx.answerCallbackQuery({ text: `⏳ Added to waiting list: ${cleanBoqItemName(items[idx].itemName)}` });
-  } else {
-    await ctx.answerCallbackQuery({ text: "Use '💰 Set Prices' to set price and include" });
-  }
+  items[idx] = { ...items[idx], waitingList: !items[idx].waitingList };
+  await updateDraftData(BigInt(from.id), { items });
+  await ctx.answerCallbackQuery({ text: items[idx].waitingList ? "Material deferred" : "Material included" });
 
   await ctx.editMessageReplyMarkup({
     reply_markup: excludeItemKeyboard(items.length, items),
@@ -1415,6 +1458,10 @@ export async function handleSetPriceCallback(ctx: Context, index: number) {
 
   if (index < 0 || index >= items.length) {
     await ctx.answerCallbackQuery({ text: "Invalid" });
+    return;
+  }
+  if (items[index].waitingList) {
+    await ctx.answerCallbackQuery({ text: "Check this material in the list before setting its price." });
     return;
   }
 
