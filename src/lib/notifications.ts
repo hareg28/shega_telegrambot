@@ -238,7 +238,8 @@ function formatMrSummaryHtml(
     boq?: string | null;
     items: { itemName: string; quantity: unknown; unit: string }[];
   },
-  decision?: { label: "Approved By" | "Rejected By"; name?: string | null }
+  decision?: { label: "Approved By" | "Rejected By"; name?: string | null },
+  purchase?: { prNumber: string; status: string; paymentStatus: string; paymentMethod?: string | null }
 ) {
   const company = getCompanyName();
   const boqName = mr.boq?.trim() || "Material List";
@@ -250,14 +251,26 @@ function formatMrSummaryHtml(
   text += `🏗 Project Type: <b>${esc(mr.projectType ?? "—")}</b>\n`;
   text += `📁 Project: <b>${esc(mr.projectName)}</b>\n`;
   text += `📄 MR No. : <b>${esc(cleanMrNumber(mr.mrNumber))}</b>\n`;
-  text += `📄 PR No. : <b>—</b>\n\n`;
+  text += `📄 PR No. : <b>${purchase ? esc(cleanPrNumber(purchase.prNumber)) : "—"}</b>\n\n`;
 
   text = appendGroupedItems(text, mr.items, boqName, (item, i, name) =>
     `${i + 1}. <b>${esc(name)}</b> — <b>${decimalToNumber(item.quantity as any)} ${esc(item.unit)}</b>\n`
   );
 
-  text += `\n💳 <b>Purchase Status:</b> ⏳ Pending purchase\n`;
-  text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n\n`;
+  const purchaseStatus = !purchase
+    ? "⏳ Pending purchase"
+    : purchase.status === "ORDERED"
+      ? "💳 Purchased"
+      : purchase.status === "APPROVED"
+        ? "✅ Approved"
+        : purchase.status === "COMPLETED"
+          ? "✅ Completed"
+          : statusLabel(purchase.status);
+  const paymentStatus = purchase?.paymentStatus === "PAID"
+    ? `✅ Paid${purchase.paymentMethod ? ` (${purchase.paymentMethod === "CASH" ? "Cash" : purchase.paymentMethod === "CHECK" ? "Check" : "Credit Card"})` : ""}`
+    : "⏳ Pending Finance";
+  text += `\n💳 <b>Purchase Status:</b> ${esc(purchaseStatus)}\n`;
+  text += `💳 <b>Payment Status:</b> ${esc(paymentStatus)}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>${esc(decision?.name || "Pending")}</b>\n`;
   text += `• Project Manager: <b>Pending</b>`;
@@ -467,6 +480,7 @@ export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
   await Promise.allSettled([
     ...Array.from(adminIds).map((adminId) => sendMessage(adminId, adminMsg, inlineKb)),
     sendGroupUpdate("PurchaseRequest", pr.id, formatPurchaseStatusDetails(mr, pr, "🔔 <b>Purchase Request Pending Approval</b>")),
+    syncEntityToGroup("MaterialRequest", mr.id),
   ]);
 }
 
@@ -508,6 +522,7 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
         pr.approvedBy?.fullName ? { label: "Approved By", name: pr.approvedBy.fullName } : undefined
       )
     ),
+    syncEntityToGroup("MaterialRequest", mr.id),
     sendMessage(pr.purchaser.telegramId, msg),
     createNotification(
       pr.purchaserId,
@@ -579,6 +594,7 @@ export async function notifyPaymentCompleted(prId: string, paidByUserId: string)
   for (const admin of admins) {
     await sendMessage(admin.telegramId, msg);
   }
+  await syncEntityToGroup("MaterialRequest", pr.materialRequest.id);
 }
 
 export async function notifyPurchaseRejected(mrId: string, prId: string, remarks?: string) {
@@ -625,6 +641,7 @@ export async function notifyPurchaseRejected(mrId: string, prId: string, remarks
       rejectedByName ? { label: "Rejected By", name: rejectedByName } : undefined
     )
   );
+  await syncEntityToGroup("MaterialRequest", mrId);
 }
 
 export function getWebhookSecret(): string | undefined {
@@ -654,6 +671,11 @@ export async function syncEntityToGroup(entityType: "MaterialRequest" | "Purchas
       },
     });
     if (!mr) return;
+    const latestPurchase = await prisma.purchaseRequest.findFirst({
+      where: { materialRequestId: mr.id, status: { not: "DRAFT" } },
+      orderBy: [{ createdAt: "desc" }, { prNumber: "desc" }],
+      select: { prNumber: true, status: true, paymentStatus: true, paymentMethod: true },
+    });
     const latestAction = mr.approvalHistory[0];
     const decision =
       mr.status === "REJECTED" && latestAction?.action === "MR_REJECTED"
@@ -661,7 +683,7 @@ export async function syncEntityToGroup(entityType: "MaterialRequest" | "Purchas
         : mr.status !== "PENDING_APPROVAL" && latestAction?.action === "MR_APPROVED"
           ? { label: "Approved By" as const, name: latestAction.performedBy?.fullName }
           : undefined;
-    const summary = formatMrSummaryHtml(mr, decision);
+    const summary = formatMrSummaryHtml(mr, decision, latestPurchase ?? undefined);
     const heading =
       mr.status === "APPROVED_FOR_PURCHASING" || mr.status === "WAITING_FINAL_APPROVAL" || mr.status === "COMPLETED"
         ? "✅ <b>Material Request Approved</b>"

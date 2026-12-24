@@ -9,6 +9,7 @@ import {
   notifyPurchaseSubmitted,
   notifyPurchaseApproved,
   notifyPurchaseRejected,
+  syncEntityToGroup,
 } from "@/lib/notifications";
 import {
   upsertPurchaseRequestRows,
@@ -523,6 +524,7 @@ export async function reopenPurchaseRequest(
   }
 
   await logActivity("PURCHASE_REOPENED", "PurchaseRequest", prId, adminId);
+  await syncEntityToGroup("MaterialRequest", pr.materialRequestId).catch(console.error);
   return updated;
 }
 
@@ -582,6 +584,7 @@ export async function markPurchaseRequestAsPurchased(
     await logActivity("PURCHASE_ORDERED", "PurchaseRequest", prId, userId);
     // Sync to Sheet 2 (Purchase Requests)
     await upsertPurchaseRequestRows(fullPr as any).catch(console.error);
+    await syncEntityToGroup("MaterialRequest", fullPr.materialRequestId).catch(console.error);
   }
 
   return fullPr;
@@ -680,6 +683,7 @@ export async function markPurchaseRequestAsCompleted(
         approvedByName: approver?.fullName ?? undefined,
       }).catch(console.error);
     }
+    await syncEntityToGroup("MaterialRequest", mr.id).catch(console.error);
   }
 
   return completedPr;
