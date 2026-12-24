@@ -594,6 +594,17 @@ export async function notifyPaymentCompleted(prId: string, paidByUserId: string)
   for (const admin of admins) {
     await sendMessage(admin.telegramId, msg);
   }
+  await sendGroupUpdate(
+    "PurchaseRequest",
+    pr.id,
+    formatPurchaseStatusDetails(
+      pr.materialRequest,
+      pr,
+      "✅ <b>Payment Completed</b>",
+      undefined,
+      pr.approvedBy?.fullName ? { label: "Approved By", name: pr.approvedBy.fullName } : undefined
+    )
+  );
   await syncEntityToGroup("MaterialRequest", pr.materialRequest.id);
 }
 
