@@ -293,37 +293,6 @@ async function ensureWorksheet(sheets: any, title: string, headers: string[]) {
       }
     }
 
-    if (title === PR_SHEET) {
-      const sheetId = await getSheetId(sheets, title);
-      if (sheetId !== null) {
-        await sheets.spreadsheets.batchUpdate({
-          spreadsheetId: SHEET_ID,
-          requestBody: {
-            requests: [
-              {
-                setDataValidation: {
-                  range: {
-                    sheetId,
-                    startRowIndex: 1,
-                    endRowIndex: MIN_WORKSHEET_ROWS,
-                    startColumnIndex: PR_HEADERS.length - 1,
-                    endColumnIndex: PR_HEADERS.length,
-                  },
-                  rule: {
-                    condition: {
-                      type: "ONE_OF_LIST",
-                      values: [{ userEnteredValue: "Paid" }, { userEnteredValue: "Unpaid" }],
-                    },
-                    strict: true,
-                    showCustomUi: true,
-                  },
-                },
-              },
-            ],
-          },
-        });
-      }
-    }
   } catch (err) {
     console.error(`Failed to ensure worksheet ${title}:`, err);
   }
@@ -335,6 +304,27 @@ export async function ensurePurchaseRequestSheetSchema(): Promise<void> {
   const sheets = await getSheetsClient();
   if (!sheets) throw new Error("Google Sheets client could not be initialized");
   await ensureWorksheet(sheets, PR_SHEET, PR_HEADERS);
+  const sheetId = await getSheetId(sheets, PR_SHEET);
+  if (sheetId !== null) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: currentSheetId,
+      requestBody: {
+        requests: [
+          {
+            setDataValidation: {
+              range: {
+                sheetId,
+                startRowIndex: 1,
+                endRowIndex: MIN_WORKSHEET_ROWS,
+                startColumnIndex: PR_HEADERS.length - 1,
+                endColumnIndex: PR_HEADERS.length,
+              },
+            },
+          },
+        ],
+      },
+    });
+  }
 }
 
 /**
