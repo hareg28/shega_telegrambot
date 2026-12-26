@@ -453,6 +453,7 @@ export function formatPrDetails(pr: any): string {
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
   text += `💳 <b>Payment Status:</b> ${isPaid ? `✅ Paid (${payMethod}${pr.paymentReference ? ` - Ref: ${esc(pr.paymentReference)}` : ""})` : "⏳ Pending Finance"}\n`;
   text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
+  if (pr.paymentOrderNumber) text += `📄 <b>Payment Order No.:</b> ${esc(pr.paymentOrderNumber)}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>—</b>\n`;
   text += `• Project Manager: <b>${esc(pr.approvedBy?.fullName || "Pending")}</b>`;

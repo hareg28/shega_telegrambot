@@ -134,6 +134,7 @@ const PR_HEADERS = [
   "Payment Method",    // T
   "Petty Cash POI",    // U
   "Requested Payment Method", // V
+  "Payment Order No.", // W
 ];
 
 const SUPPLIER_SHEET = "Supplier Information";
@@ -782,6 +783,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
         formatPaymentMethod(pr.paymentMethod),          // T — Payment Method
         pr.pettyCashOrder?.poiNumber ?? "",             // U — Petty Cash POI
         formatPaymentMethod(pr.requestedPaymentMethod),  // V — Requested Payment Method
+        pr.paymentOrderNumber ?? "",                   // W — Payment Order No.
       ]);
     }
   }
@@ -789,7 +791,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   try {
     await sheets.spreadsheets.values.clear({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:V`,
+      range: `${PR_SHEET}!A2:W`,
     });
   } catch (err) {
     console.error("Error clearing PR sheet:", err);
@@ -798,7 +800,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   if (prRows.length > 0) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:V${prRows.length + 1}`,
+      range: `${PR_SHEET}!A2:W${prRows.length + 1}`,
       valueInputOption: "USER_ENTERED",
       requestBody: { values: prRows },
     });
@@ -874,6 +876,7 @@ export async function upsertPurchaseRequestRows(
         formatPaymentMethod(pr.paymentMethod),          // T — Payment Method
         pr.pettyCashOrder?.poiNumber ?? "",             // U — Petty Cash POI
         formatPaymentMethod(pr.requestedPaymentMethod),  // V — Requested Payment Method
+        pr.paymentOrderNumber ?? "",                   // W — Payment Order No.
       ]);
     }
 

@@ -20,6 +20,7 @@ import { decimalToNumber, formatMoney, formatDate } from "@/lib/calculations";
 import { notifyPaymentCompleted } from "@/lib/notifications";
 import { upsertPurchaseRequestRows } from "@/lib/google-sheets";
 import { generatePaymentReceiptPdf } from "@/lib/export/pdf";
+import { createPaymentOrder } from "@/lib/payment-order";
 
 function esc(str: string | null | undefined): string {
   if (!str) return "";
@@ -441,28 +442,41 @@ export async function handleFinanceConfirmBatchPayment(ctx: Context, method: "CA
 
   const now = new Date();
   const paymentReference = String(data.paymentReference ?? "").trim() || null;
-  const updatedIds = await prisma.$transaction(async (tx) => {
+  const paymentOrder = await prisma.$transaction(async (tx) => {
     const eligible = await tx.purchaseRequest.findMany({
       where: {
         id: { in: selectedIds },
         status: { in: ["APPROVED", "ORDERED", "COMPLETED"] },
         paymentStatus: "UNPAID",
       },
-      select: { id: true },
+      select: { id: true, grandTotal: true },
     });
-    const updated: string[] = [];
-    for (const pr of eligible) {
-      const result = await tx.purchaseRequest.updateMany({
-        where: { id: pr.id, paymentStatus: "UNPAID" },
-        data: { paymentStatus: "PAID", paymentMethod: method, paidAt: now, paidById: user.id, paymentReference },
-      });
-      if (result.count === 1) updated.push(pr.id);
-    }
-    return updated;
-  });
+    if (eligible.length === 0) return null;
+    const totalAmount = eligible.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
+    const order = await createPaymentOrder(tx, {
+      method,
+      supplierName: String(data._financeBatchSupplierName ?? "Unknown supplier"),
+      total: totalAmount,
+      paymentReference,
+      createdById: user.id,
+    });
+    const updateResult = await tx.purchaseRequest.updateMany({
+      where: { id: { in: eligible.map((pr) => pr.id) }, paymentStatus: "UNPAID" },
+      data: {
+        paymentStatus: "PAID",
+        paymentMethod: method,
+        paidAt: now,
+        paidById: user.id,
+        paymentReference,
+        paymentOrderNumber: order.orderNumber,
+      },
+    });
+    if (updateResult.count !== eligible.length) throw new Error("PAYMENT_CONFLICT");
+    return { orderNumber: order.orderNumber, prIds: eligible.map((pr) => pr.id) };
+  }, { isolationLevel: "Serializable" });
 
   const updatedPrs = await prisma.purchaseRequest.findMany({
-    where: { id: { in: updatedIds } },
+    where: { id: { in: paymentOrder?.prIds ?? [] } },
     include: { items: true, purchaser: true, approvedBy: true, paidBy: true, materialRequest: { include: { requestedBy: true, items: true } } },
   });
   await clearDraft(telegramId);
@@ -479,7 +493,7 @@ export async function handleFinanceConfirmBatchPayment(ctx: Context, method: "CA
     `✅ <b>Batch payment recorded</b>\nSupplier: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
     `PRs: ${updatedPrs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Paid: <b>${updatedPrs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>\n` +
-    `Method: <b>${methodText}</b>${paymentReference ? `\nReference: <b>${esc(paymentReference)}</b>` : ""}`,
+    `Method: <b>${methodText}</b>\nPayment Order: <b>${esc(paymentOrder?.orderNumber ?? "—")}</b>${paymentReference ? `\nReference: <b>${esc(paymentReference)}</b>` : ""}`,
     { parse_mode: "HTML", reply_markup: mainMenuKeyboard(user) }
   );
 
@@ -642,23 +656,44 @@ export async function handleFinanceConfirmPayment(
   }
 
   const now = new Date();
-  const updatedPr = await prisma.purchaseRequest.update({
-    where: { id: prId },
-    data: {
-      paymentStatus: "PAID",
-      paymentMethod: method,
-      paidAt: now,
-      paidById: user.id,
+  const paymentOrder = await prisma.$transaction(async (tx) => {
+    const current = await tx.purchaseRequest.findUnique({
+      where: { id: prId },
+      select: { paymentStatus: true },
+    });
+    if (!current || current.paymentStatus !== "UNPAID") throw new Error("PAYMENT_CONFLICT");
+    const order = await createPaymentOrder(tx, {
+      method,
+      supplierName: pr.supplierName,
+      total,
       paymentReference: paymentReference ?? null,
-    },
-    include: {
-      items: true,
-      purchaser: true,
-      approvedBy: true,
-      paidBy: true,
-      materialRequest: { include: { requestedBy: true, items: true } },
-    },
-  });
+      createdById: user.id,
+    });
+    const updateResult = await tx.purchaseRequest.updateMany({
+      where: { id: prId, paymentStatus: "UNPAID" },
+      data: {
+        paymentStatus: "PAID",
+        paymentMethod: method,
+        paidAt: now,
+        paidById: user.id,
+        paymentReference: paymentReference ?? null,
+        paymentOrderNumber: order.orderNumber,
+      },
+    });
+    if (updateResult.count !== 1) throw new Error("PAYMENT_CONFLICT");
+    const updatedPr = await tx.purchaseRequest.findUniqueOrThrow({
+      where: { id: prId },
+      include: {
+        items: true,
+        purchaser: true,
+        approvedBy: true,
+        paidBy: true,
+        materialRequest: { include: { requestedBy: true, items: true } },
+      },
+    });
+    return { orderNumber: order.orderNumber, updatedPr };
+  }, { isolationLevel: "Serializable" });
+  const updatedPr = paymentOrder.updatedPr;
 
   await clearDraft(BigInt(from.id));
 
@@ -669,6 +704,7 @@ export async function handleFinanceConfirmPayment(
     `PR No.: <b>${esc(pr.prNumber)}</b>\n` +
     `Amount: <b>ETB ${formatMoney(total)}</b>\n` +
     `Method: <b>${methodText}</b>${refText}\n` +
+    `Payment Order: <b>${esc(paymentOrder.orderNumber)}</b>\n` +
     `Date: ${formatDate(now)}\n\n` +
     `Purchaser and Administrators have been notified.`,
     {
