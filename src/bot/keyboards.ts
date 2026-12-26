@@ -17,6 +17,7 @@ export function mainMenuKeyboard(user: User): Keyboard {
   if (role === "PURCHASER" || role === "ADMINISTRATOR") {
     if (role === "ADMINISTRATOR") kb.row();
     kb.text(MENU_LABELS.APPROVED_MRS).text(MENU_LABELS.PENDING_PRS).row();
+    kb.text(MENU_LABELS.PETTY_CASH_ORDERS).row();
     kb.text(MENU_LABELS.REMAINING_MATERIALS).row();
     kb.text(MENU_LABELS.PURCHASE_HISTORY).text(MENU_LABELS.STATUS);
     kb.row().text(MENU_LABELS.SUPPLIER_MASTER);
@@ -515,6 +516,7 @@ export const MENU_LABELS = {
   DELIVERY_TRACKING: "🚚 Delivery Tracking",
   FINANCE_PENDING_PAYMENTS: "💳 Pending Payments",
   FINANCE_PAYMENT_HISTORY: "📜 Payment History",
+  PETTY_CASH_ORDERS: "🧾 Petty Cash Orders",
   VIEW_ALL: "📑 View All Requests",
   MANAGE_USERS: "👥 Manage Users",
   MANAGE_PROJECTS: "📁 Manage Projects",

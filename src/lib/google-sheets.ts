@@ -132,6 +132,7 @@ const PR_HEADERS = [
   "PR Line ID",        // R
   "Payment Status",    // S
   "Payment Method",    // T
+  "Petty Cash POI",    // U
 ];
 
 const SUPPLIER_SHEET = "Supplier Information";
@@ -733,6 +734,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
       purchaser: true,
       approvedBy: true,
       materialRequest: { include: { requestedBy: true } },
+      pettyCashOrder: true,
     },
     orderBy: { createdAt: "asc" },
   });
@@ -777,6 +779,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
         (item as any).lineId || "",                   // R — PR Line ID
         pr.paymentStatus === "PAID" ? "Paid" : "Unpaid", // S — Payment Status
         formatPaymentMethod(pr.paymentMethod),          // T — Payment Method
+        pr.pettyCashOrder?.poiNumber ?? "",             // U — Petty Cash POI
       ]);
     }
   }
@@ -784,7 +787,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   try {
     await sheets.spreadsheets.values.clear({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:T`,
+      range: `${PR_SHEET}!A2:U`,
     });
   } catch (err) {
     console.error("Error clearing PR sheet:", err);
@@ -793,7 +796,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   if (prRows.length > 0) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:T${prRows.length + 1}`,
+      range: `${PR_SHEET}!A2:U${prRows.length + 1}`,
       valueInputOption: "USER_ENTERED",
       requestBody: { values: prRows },
     });
@@ -813,6 +816,7 @@ export async function upsertPurchaseRequestRows(
     purchaser: User;
     approvedBy: User | null;
     materialRequest: MaterialRequest & { requestedBy: User };
+      pettyCashOrder?: { poiNumber: string } | null;
   },
   options?: { rejectionReason?: string }
 ) {
@@ -866,6 +870,7 @@ export async function upsertPurchaseRequestRows(
         (item as any).lineId ?? "",                            // R — PR Line ID
         pr.paymentStatus === "PAID" ? "Paid" : "Unpaid", // S — Payment Status
         formatPaymentMethod(pr.paymentMethod),          // T — Payment Method
+        pr.pettyCashOrder?.poiNumber ?? "",             // U — Petty Cash POI
       ]);
     }
 

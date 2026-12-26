@@ -26,6 +26,7 @@ model User {
   purchaseRequests PurchaseRequest[]  @relation("Purchaser")
   approvedPrs      PurchaseRequest[]  @relation("ApprovedBy")
   paidPurchases    PurchaseRequest[]  @relation("PaidBy")
+  pettyCashOrders  PettyCashOrder[]
   approvalHistory  ApprovalHistory[]  @relation("PerformedBy")
   notifications    Notification[]
   formDrafts       FormDraft[]
@@ -173,12 +174,27 @@ model PurchaseRequest {
   paidById          String?
   paidBy            User?          @relation("PaidBy", fields: [paidById], references: [id])
   paymentReference  String?
+  pettyCashOrderId  String?
+  pettyCashOrder    PettyCashOrder? @relation(fields: [pettyCashOrderId], references: [id], onDelete: SetNull)
 
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
   items           PurchaseRequestItem[]
   approvalHistory ApprovalHistory[]
+}
+
+model PettyCashOrder {
+  id          String   @id @default(cuid())
+  poiNumber   String   @unique
+  purchaserId String
+  purchaser   User     @relation(fields: [purchaserId], references: [id], onDelete: Restrict)
+  total       Decimal  @default(0) @db.Decimal(12, 2)
+  status      String   @default("OPEN")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  purchaseRequests PurchaseRequest[]
 }
 
 model PurchaseRequestItem {

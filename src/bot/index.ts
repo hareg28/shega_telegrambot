@@ -116,6 +116,8 @@ import {
   handleDeliveryDelayedCallback,
   handleDeliveryPurchasedCallback,
   handleDeliveryCompletedCallback,
+  handleDeliveryPettyCashCallback,
+  handlePettyCashOrders,
 } from "./handlers/delivery";
 import {
   handlePendingPayments,
@@ -267,6 +269,7 @@ export function createBot(): Bot {
   bot.hears(MENU_LABELS.REMAINING_MATERIALS, handleRemainingMaterialRequests);
   bot.hears(MENU_LABELS.PENDING_PRS, handlePendingPurchaseRequests);
   bot.hears(MENU_LABELS.PURCHASE_HISTORY, handlePurchaseHistory);
+  bot.hears(MENU_LABELS.PETTY_CASH_ORDERS, handlePettyCashOrders);
   bot.hears(MENU_LABELS.SUPPLIER_MASTER, handleSupplierMaster);
   bot.hears(MENU_LABELS.DELIVERY_TRACKING, handleDeliveryTracking);
   bot.hears(MENU_LABELS.VIEW_ALL, handleViewAllRequests);
@@ -653,6 +656,10 @@ export function createBot(): Bot {
     }
     if (data.startsWith("delivery_purchased:")) {
       await handleDeliveryPurchasedCallback(ctx, data.replace("delivery_purchased:", ""));
+      return;
+    }
+    if (data.startsWith("delivery_petty_cash:")) {
+      await handleDeliveryPettyCashCallback(ctx, data.replace("delivery_petty_cash:", ""));
       return;
     }
     if (data.startsWith("delivery_completed:")) {

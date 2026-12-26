@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import {
   type DraftData,
   type PurchaseDraftItem,
@@ -9,6 +10,7 @@ import {
   notifyPurchaseSubmitted,
   notifyPurchaseApproved,
   notifyPurchaseRejected,
+  notifyPaymentCompleted,
   syncEntityToGroup,
 } from "@/lib/notifications";
 import {
@@ -539,6 +541,7 @@ export async function getPurchaseRequestById(id: string) {
       items: true,
       purchaser: true,
       approvedBy: true,
+      pettyCashOrder: true,
       materialRequest: { include: { requestedBy: true, items: true } },
     },
   });
@@ -588,6 +591,83 @@ export async function markPurchaseRequestAsPurchased(
   }
 
   return fullPr;
+}
+
+export async function payPurchaseRequestWithPettyCash(prId: string, actorId: string, isAdmin = false) {
+  const pettyCashLimit = 50_000;
+  const result = await prisma.$transaction(async (tx) => {
+    const pr = await tx.purchaseRequest.findUnique({
+      where: { id: prId },
+      select: { id: true, purchaserId: true, materialRequestId: true, status: true, paymentStatus: true, grandTotal: true },
+    });
+    if (!pr) throw new Error("NOT_FOUND");
+    if (pr.purchaserId !== actorId && !isAdmin) throw new Error("NOT_OWNER");
+    if (pr.status !== "APPROVED" || pr.paymentStatus !== "UNPAID") throw new Error("INVALID_STATUS");
+
+    const amount = Number(pr.grandTotal);
+    const orderOwnerId = pr.purchaserId;
+    const latestOrder = await tx.pettyCashOrder.findFirst({
+      where: { purchaserId: orderOwnerId },
+      orderBy: { createdAt: "desc" },
+    });
+    if (latestOrder?.status === "CAPPED") throw new Error("PETTY_CASH_LIMIT");
+    const currentTotal = latestOrder ? Number(latestOrder.total) : 0;
+    if (currentTotal + amount > pettyCashLimit) throw new Error("PETTY_CASH_LIMIT");
+
+    let order = latestOrder;
+    if (!order) {
+      const existingOrders = await tx.pettyCashOrder.findMany({
+        select: { poiNumber: true },
+      });
+      const maxNumber = existingOrders.reduce((max, item) => {
+        const parsed = Number(item.poiNumber.replace(/^POI-0*/i, ""));
+        return Number.isFinite(parsed) ? Math.max(max, parsed) : max;
+      }, 0);
+      order = await tx.pettyCashOrder.create({
+        data: {
+          poiNumber: `POI-${String(maxNumber + 1).padStart(3, "0")}`,
+          purchaserId: orderOwnerId,
+          total: 0,
+          status: "OPEN",
+        },
+      });
+    }
+
+    const newTotal = Math.round((currentTotal + amount) * 100) / 100;
+    await tx.purchaseRequest.update({
+      where: { id: prId },
+      data: {
+        status: "ORDERED",
+        purchasedDate: new Date(),
+        paymentStatus: "PAID",
+        paymentMethod: "CASH",
+        paidAt: new Date(),
+        paidById: actorId,
+        paymentReference: order.poiNumber,
+        pettyCashOrderId: order.id,
+      },
+    });
+    const updatedOrder = await tx.pettyCashOrder.update({
+      where: { id: order.id },
+      data: { total: newTotal, status: newTotal >= pettyCashLimit ? "CAPPED" : "OPEN" },
+    });
+    return { order: updatedOrder, amount, materialRequestId: pr.materialRequestId };
+  }, { timeout: 20000, isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+  const purchase = await getPurchaseRequestById(prId);
+  if (purchase) {
+    await Promise.allSettled([
+      upsertPurchaseRequestRows(purchase as any).catch(console.error),
+      notifyPaymentCompleted(prId, actorId).catch(console.error),
+      syncEntityToGroup("PurchaseRequest", prId).catch(console.error),
+      syncEntityToGroup("MaterialRequest", result.materialRequestId).catch(console.error),
+      logActivity("PETTY_CASH_PAYMENT", "PurchaseRequest", prId, actorId, {
+        poiNumber: result.order.poiNumber,
+        amount: result.amount,
+      }),
+    ]);
+  }
+  return { purchase, order: result.order, amount: result.amount, pettyCashLimit };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

@@ -10,6 +10,10 @@ function escapeMd(str: string | null | undefined): string {
   return str.replace(/[_*`\[]/g, "\\$&");
 }
 
+function escapeHtml(value: string | null | undefined): string {
+  return (value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function getPurchaseStatusLabel(status: string): string {
   switch (status) {
     case "DRAFT": return "📝 Draft";
@@ -25,12 +29,97 @@ function getPurchaseStatusLabel(status: string): string {
 
 function purchaseStatusUpdateKeyboard(prId: string, status: string): InlineKeyboard | undefined {
   if (status === "APPROVED") {
-    return new InlineKeyboard().text("💳 Mark Purchased", `delivery_purchased:${prId}`);
+    return new InlineKeyboard()
+      .text("💵 Pay with Petty Cash", `delivery_petty_cash:${prId}`)
+      .row()
+      .text("💳 Mark Purchased", `delivery_purchased:${prId}`);
   }
   if (status === "ORDERED") {
     return new InlineKeyboard().text("✅ Mark Completed", `delivery_completed:${prId}`);
   }
   return undefined;
+}
+
+export async function handleDeliveryPettyCashCallback(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "PURCHASER", "ADMINISTRATOR")) {
+    await ctx.answerCallbackQuery({ text: "Access denied" });
+    return;
+  }
+
+  const { payPurchaseRequestWithPettyCash } = await import("@/lib/purchase-request");
+  try {
+    const result = await payPurchaseRequestWithPettyCash(prId, user.id, user.role === "ADMINISTRATOR");
+    await ctx.answerCallbackQuery({ text: "Recorded under petty cash" });
+    await ctx.reply(
+      `✅ <b>Paid from petty cash</b>\n` +
+      `POI No.: <b>${result.order.poiNumber}</b>\n` +
+      `PR No.: <b>${result.purchase?.prNumber ?? "—"}</b>\n` +
+      `Amount: <b>ETB ${formatMoney(result.amount)}</b>\n` +
+      `POI Total: <b>ETB ${formatMoney(Number(result.order.total))} / ETB 50,000.00</b>\n` +
+      `Remaining: <b>ETB ${formatMoney(Math.max(0, result.pettyCashLimit - Number(result.order.total)))}</b>`,
+      { parse_mode: "HTML" }
+    );
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    if (code === "PETTY_CASH_LIMIT") {
+      await ctx.answerCallbackQuery({ text: "Petty cash limit reached" }).catch(() => {});
+      await ctx.reply("❌ The purchaser's petty cash POI has reached its ETB 50,000 limit. This PR remains Unpaid and is available for Finance to pay.");
+      return;
+    }
+    if (code === "NOT_OWNER") {
+      await ctx.answerCallbackQuery({ text: "This PR belongs to another purchaser" }).catch(() => {});
+      return;
+    }
+    if (code === "INVALID_STATUS") {
+      await ctx.answerCallbackQuery({ text: "PR is not approved or is already paid" }).catch(() => {});
+      await ctx.reply("❌ Only an unpaid approved PR can be recorded in petty cash.");
+      return;
+    }
+    console.error("Petty cash payment failed:", error);
+    await ctx.answerCallbackQuery({ text: "Failed to record petty cash" }).catch(() => {});
+    await ctx.reply("❌ Could not record this petty cash payment. Please try again.");
+  }
+}
+
+export async function handlePettyCashOrders(ctx: Context) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "PURCHASER", "ADMINISTRATOR")) {
+    await ctx.reply("❌ Access denied.");
+    return;
+  }
+  const orders = await prisma.pettyCashOrder.findMany({
+    where: user.role === "PURCHASER" ? { purchaserId: user.id } : undefined,
+    include: {
+      purchaser: true,
+      purchaseRequests: { include: { materialRequest: { select: { projectName: true } } }, orderBy: { createdAt: "asc" } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+  if (orders.length === 0) {
+    await ctx.reply("🧾 No petty cash payment orders yet.", { reply_markup: mainMenuKeyboard(user) });
+    return;
+  }
+  await ctx.reply(`🧾 <b>Petty Cash Payment Orders (${orders.length})</b>`, { parse_mode: "HTML" });
+  for (const order of orders) {
+    const prLines = order.purchaseRequests.map((pr) =>
+      `• <b>${escapeHtml(pr.prNumber)}</b> — ${escapeHtml(pr.materialRequest.projectName)} — ETB ${formatMoney(Number(pr.grandTotal))}`
+    ).join("\n");
+    await ctx.reply(
+      `💵 <b>Petty Cash Payment Order</b>\n` +
+      `POI No.: <b>${escapeHtml(order.poiNumber)}</b>\n` +
+      `Purchaser: <b>${escapeHtml(order.purchaser.fullName)}</b>\n` +
+      `${prLines}\n\n` +
+      `Total: <b>ETB ${formatMoney(Number(order.total))}</b>\n` +
+      `Remaining: <b>ETB ${formatMoney(Math.max(0, 50_000 - Number(order.total)))}</b>`,
+      { parse_mode: "HTML" }
+    );
+  }
 }
 
 export async function handleDeliveryTracking(ctx: Context) {
