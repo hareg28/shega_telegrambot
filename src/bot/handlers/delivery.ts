@@ -106,10 +106,46 @@ export async function handlePettyCashOrders(ctx: Context) {
     orderBy: { createdAt: "desc" },
     take: 20,
   });
-  if (orders.length === 0) {
-    await ctx.reply("🧾 No petty cash payment orders yet.", { reply_markup: mainMenuKeyboard(user) });
+  const eligiblePrs = await prisma.purchaseRequest.findMany({
+    where: {
+      ...(user.role === "PURCHASER" ? { purchaserId: user.id } : {}),
+      status: { in: ["PENDING_APPROVAL", "APPROVED"] },
+      paymentStatus: "UNPAID",
+      requestedPaymentMethod: "CASH",
+    },
+    include: { materialRequest: { select: { projectName: true, mrNumber: true } } },
+    orderBy: { createdAt: "asc" },
+    take: 50,
+  });
+  if (orders.length === 0 && eligiblePrs.length === 0) {
+    await ctx.reply(
+      "🧾 No petty cash orders yet. Approved unpaid PRs submitted with Cash will appear here so you can record them under a POI.",
+      { reply_markup: mainMenuKeyboard(user) }
+    );
     return;
   }
+  if (eligiblePrs.length > 0) {
+    await ctx.reply(
+      `💵 <b>Cash PRs (${eligiblePrs.length})</b>\n` +
+      `Approved PRs can be recorded here. PRs awaiting approval are shown without a payment button.`,
+      { parse_mode: "HTML" }
+    );
+    for (const pr of eligiblePrs) {
+      const prText =
+        `📄 <b>${escapeHtml(pr.prNumber)}</b> — ${escapeHtml(pr.materialRequest.projectName)}\n` +
+        `MR: <b>${escapeHtml(pr.materialRequest.mrNumber)}</b>\n` +
+        `Amount: <b>ETB ${formatMoney(Number(pr.grandTotal))}</b>`;
+      if (pr.status === "APPROVED") {
+        await ctx.reply(prText, {
+          parse_mode: "HTML",
+          reply_markup: new InlineKeyboard().text("💵 Record Petty Cash", `delivery_petty_cash:${pr.id}`),
+        });
+      } else {
+        await ctx.reply(`${prText}\nStatus: ⏳ Waiting for approval`, { parse_mode: "HTML" });
+      }
+    }
+  }
+  if (orders.length === 0) return;
   await ctx.reply(`🧾 <b>Petty Cash Payment Orders (${orders.length})</b>`, { parse_mode: "HTML" });
   for (const order of orders) {
     const prLines = order.purchaseRequests.map((pr) =>
