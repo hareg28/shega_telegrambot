@@ -7,6 +7,8 @@ import {
   cancelKeyboard,
   financeConfirmPaymentKeyboard,
   paymentReceiptKeyboard,
+  paymentHistoryMethodKeyboard,
+  paymentHistoryDateKeyboard,
 } from "../keyboards";
 import {
   setDraftStep,
@@ -514,30 +516,82 @@ export async function handlePaymentHistory(ctx: Context) {
     return;
   }
   await clearDraft(BigInt(from.id));
+  await ctx.reply("📜 <b>Payment History</b>\nChoose a payment method to filter:", {
+    parse_mode: "HTML",
+    reply_markup: paymentHistoryMethodKeyboard(),
+  });
+}
 
+export async function handlePaymentHistoryMethodFilter(ctx: Context, method: "CASH" | "CHECK" | "CARD" | "ALL") {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "FINANCE", "ADMINISTRATOR", "VIEWER", "PURCHASER")) {
+    await ctx.answerCallbackQuery({ text: "Access denied" });
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  const label = method === "ALL" ? "all payment methods" : requestedMethodLabel(method);
+  await ctx.reply(`📅 <b>${label}</b> — choose a payment date range:`, {
+    parse_mode: "HTML",
+    reply_markup: paymentHistoryDateKeyboard(method),
+  });
+}
+
+export async function handlePaymentHistoryFilter(
+  ctx: Context,
+  method: "CASH" | "CHECK" | "CARD" | "ALL",
+  period: string
+) {
+  const from = ctx.from;
+  if (!from) return;
+
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "FINANCE", "ADMINISTRATOR", "VIEWER", "PURCHASER")) {
+    await ctx.answerCallbackQuery({ text: "Access denied" });
+    return;
+  }
+  await ctx.answerCallbackQuery();
+
+  const now = new Date();
+  let paidAt: { gte?: Date; lt?: Date } | undefined;
+  let periodLabel = "All Dates";
+  if (period === "today") {
+    paidAt = { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()), lt: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) };
+    periodLabel = "Today";
+  } else if (period === "week") {
+    paidAt = { gte: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000), lt: new Date(now.getTime() + 1) };
+    periodLabel = "This Week";
+  } else if (period === "month") {
+    paidAt = { gte: new Date(now.getFullYear(), now.getMonth(), 1), lt: new Date(now.getFullYear(), now.getMonth() + 1, 1) };
+    periodLabel = "This Month";
+  }
+
+  const where: any = { paymentStatus: "PAID" };
+  if (method !== "ALL") where.paymentMethod = method;
+  if (paidAt) where.paidAt = paidAt;
   const paidPrs = await prisma.purchaseRequest.findMany({
-    where: { paymentStatus: "PAID" },
+    where,
     include: {
       items: true,
       purchaser: true,
       paidBy: true,
-      materialRequest: {
-        include: { requestedBy: true },
-      },
+      materialRequest: { include: { requestedBy: true } },
     },
     orderBy: { paidAt: "desc" },
-    take: 15,
+    take: 30,
   });
 
+  const methodLabel = method === "ALL" ? "All Methods" : requestedMethodLabel(method);
   if (paidPrs.length === 0) {
-    await ctx.reply("📜 No paid purchases found yet.", {
-      reply_markup: mainMenuKeyboard(user),
+    await ctx.reply(`📜 No paid purchases found for <b>${methodLabel}</b> — <b>${periodLabel}</b>.`, {
+      parse_mode: "HTML",
+      reply_markup: paymentHistoryMethodKeyboard(),
     });
     return;
   }
 
-  await ctx.reply(`📜 <b>Payment History (Last ${paidPrs.length}):</b>`, { parse_mode: "HTML" });
-
+  await ctx.reply(`📜 <b>Payment History — ${methodLabel} · ${periodLabel}</b>\n${paidPrs.length} payment(s)`, { parse_mode: "HTML" });
   for (const pr of paidPrs) {
     await ctx.reply(formatPrDetails(pr), {
       parse_mode: "HTML",
@@ -547,6 +601,9 @@ export async function handlePaymentHistory(ctx: Context) {
         .text("📋 View Details", `pr_view:${pr.id}`),
     });
   }
+  await ctx.reply("Filter payment history again:", {
+    reply_markup: paymentHistoryMethodKeyboard(),
+  });
 }
 
 export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "CHECK" | "CARD", prId: string) {

@@ -150,6 +150,24 @@ export function purchaseHistoryFilterKeyboard(): InlineKeyboard {
     .text("📋 All", "ph_filter:all");
 }
 
+export function paymentHistoryMethodKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("💵 Cash", "finance_history_method:CASH")
+    .text("📝 Check", "finance_history_method:CHECK")
+    .row()
+    .text("💳 Credit", "finance_history_method:CARD")
+    .text("📋 All Methods", "finance_history_method:ALL");
+}
+
+export function paymentHistoryDateKeyboard(method: "CASH" | "CHECK" | "CARD" | "ALL"): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("📅 Today", `finance_history_date:${method}:today`)
+    .text("📆 This Week", `finance_history_date:${method}:week`)
+    .row()
+    .text("🗓 This Month", `finance_history_date:${method}:month`)
+    .text("📋 All Dates", `finance_history_date:${method}:all`);
+}
+
 /** Approved requests filter */
 export function approvedRequestsFilterKeyboard(): InlineKeyboard {
   return new InlineKeyboard()

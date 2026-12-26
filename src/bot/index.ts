@@ -123,6 +123,8 @@ import {
   handlePendingPayments,
   handleFinancePaymentCategoryCallback,
   handlePaymentHistory,
+  handlePaymentHistoryMethodFilter,
+  handlePaymentHistoryFilter,
   handleFinancePayCallback,
   handleFinanceConfirmPayment,
   handleFinanceBatchSupplierCallback,
@@ -336,6 +338,16 @@ export function createBot(): Bot {
     }
     if (data.startsWith("ph_filter:")) {
       await handlePurchaseHistoryFilter(ctx, data.replace("ph_filter:", ""));
+      return;
+    }
+    if (data.startsWith("finance_history_method:")) {
+      const method = data.replace("finance_history_method:", "") as "CASH" | "CHECK" | "CARD" | "ALL";
+      await handlePaymentHistoryMethodFilter(ctx, method);
+      return;
+    }
+    if (data.startsWith("finance_history_date:")) {
+      const [, method, period] = data.split(":");
+      await handlePaymentHistoryFilter(ctx, method as "CASH" | "CHECK" | "CARD" | "ALL", period);
       return;
     }
     if (data.startsWith("ar_filter:")) {
