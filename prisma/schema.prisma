@@ -170,6 +170,7 @@ model PurchaseRequest {
   // Payment
   paymentStatus     PaymentStatus  @default(UNPAID)
   paymentMethod     PaymentMethod?
+  requestedPaymentMethod PaymentMethod?
   paidAt            DateTime?
   paidById          String?
   paidBy            User?          @relation("PaidBy", fields: [paidById], references: [id])

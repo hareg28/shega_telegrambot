@@ -82,6 +82,7 @@ export async function savePurchaseRequestDraft(
       grandTotal: totals.grandTotal,
       vatStatus: totals.computedVatStatus,
       status: "DRAFT" as const,
+      requestedPaymentMethod: data.requestedPaymentMethod ?? null,
       items: {
         create: activeItems.map((item) => ({
           itemName: item.itemName,
@@ -247,6 +248,7 @@ export async function submitPurchaseRequest(
       purchasedDate: null,
       paymentStatus: "UNPAID" as const,
       paymentMethod: null,
+      requestedPaymentMethod: data.requestedPaymentMethod ?? null,
       paidAt: null,
       paidById: null,
       paymentReference: null,
@@ -598,11 +600,12 @@ export async function payPurchaseRequestWithPettyCash(prId: string, actorId: str
   const result = await prisma.$transaction(async (tx) => {
     const pr = await tx.purchaseRequest.findUnique({
       where: { id: prId },
-      select: { id: true, purchaserId: true, materialRequestId: true, status: true, paymentStatus: true, grandTotal: true },
+      select: { id: true, purchaserId: true, materialRequestId: true, status: true, paymentStatus: true, requestedPaymentMethod: true, grandTotal: true },
     });
     if (!pr) throw new Error("NOT_FOUND");
     if (pr.purchaserId !== actorId && !isAdmin) throw new Error("NOT_OWNER");
     if (pr.status !== "APPROVED" || pr.paymentStatus !== "UNPAID") throw new Error("INVALID_STATUS");
+    if (pr.requestedPaymentMethod && pr.requestedPaymentMethod !== "CASH") throw new Error("PETTY_CASH_NOT_REQUESTED");
 
     const amount = Number(pr.grandTotal);
     const orderOwnerId = pr.purchaserId;

@@ -58,10 +58,12 @@ export async function handlePendingPayments(ctx: Context) {
     return;
   }
 
-  const groups = new Map<string, { supplierName: string; prs: typeof pendingPrs }>();
+  const groups = new Map<string, { supplierName: string; requestedMethod: "CASH" | "CHECK" | "CARD" | null; prs: typeof pendingPrs }>();
   for (const pr of pendingPrs) {
-    const key = pr.supplierId || pr.supplierName.trim().toLocaleLowerCase();
-    const group = groups.get(key) ?? { supplierName: pr.supplierName, prs: [] };
+    const supplierKey = pr.supplierId || pr.supplierName.trim().toLocaleLowerCase();
+    const requestedMethod = pr.requestedPaymentMethod as "CASH" | "CHECK" | "CARD" | null;
+    const key = `${supplierKey}:${requestedMethod ?? "UNSPECIFIED"}`;
+    const group = groups.get(key) ?? { supplierName: pr.supplierName, requestedMethod, prs: [] };
     group.prs.push(pr);
     groups.set(key, group);
   }
@@ -69,6 +71,7 @@ export async function handlePendingPayments(ctx: Context) {
   const paymentGroups = [...groups.entries()].map(([key, group]) => ({
     key,
     supplierName: group.supplierName,
+    requestedMethod: group.requestedMethod,
     prIds: group.prs.map((pr) => pr.id),
   }));
   await upsertDraft(BigInt(from.id), "finance_batch_choose_supplier", {
@@ -86,18 +89,24 @@ export async function handlePendingPayments(ctx: Context) {
       `• <b>${esc(pr.prNumber)}</b> — ${esc(pr.materialRequest.projectName)} — ETB ${formatMoney(pr.grandTotal)}`
     ).join("\n");
     const text = `🎯 <b>${esc(group.supplierName)}</b>\n${prList}\n\n` +
-      `PRs: <b>${group.prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>`;
+      `PRs: <b>${group.prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>` +
+      (group.requestedMethod
+        ? `\nRequested method: <b>${group.requestedMethod === "CASH" ? "Cash" : group.requestedMethod === "CHECK" ? "Check" : "Credit (Loan)"}</b>`
+        : "\nRequested method: <b>Not specified (legacy PR)</b>");
+    const keyboard = new InlineKeyboard()
+      .text(`☑️ Select PRs · ETB ${formatMoney(total)}`, `finance_batch_group:${index}`)
+      .row();
+    if (group.requestedMethod) {
+      const methodLabel = group.requestedMethod === "CASH" ? "Cash" : group.requestedMethod === "CHECK" ? "Check" : "Credit";
+      keyboard.text(`➡️ Pay using ${methodLabel} · ETB ${formatMoney(total)}`, `finance_batch_pay:${group.requestedMethod}:${index}`);
+    } else {
+      keyboard.text("💵 Cash", `finance_batch_pay:CASH:${index}`)
+        .text("📝 Check", `finance_batch_pay:CHECK:${index}`)
+        .text("💳 Credit", `finance_batch_pay:CARD:${index}`);
+    }
     await ctx.reply(text, {
       parse_mode: "HTML",
-      reply_markup: new InlineKeyboard()
-        .text(
-          `☑️ Select PRs · ETB ${formatMoney(total)}`,
-          `finance_batch_group:${index}`
-        )
-        .row()
-        .text("💵 Cash", `finance_batch_pay:CASH:${index}`)
-        .text("📝 Check", `finance_batch_pay:CHECK:${index}`)
-        .text("💳 Credit", `finance_batch_pay:CARD:${index}`),
+      reply_markup: keyboard,
     });
   }
 }
@@ -115,7 +124,11 @@ async function getBatchPaymentPrs(prIds: string[]) {
   });
 }
 
-function batchSelectionKeyboard(prs: Awaited<ReturnType<typeof getBatchPaymentPrs>>, selectedIds: string[]) {
+function batchSelectionKeyboard(
+  prs: Awaited<ReturnType<typeof getBatchPaymentPrs>>,
+  selectedIds: string[],
+  requestedMethod?: "CASH" | "CHECK" | "CARD"
+) {
   const selected = new Set(selectedIds);
   const keyboard = new InlineKeyboard();
   for (const pr of prs) {
@@ -125,7 +138,7 @@ function batchSelectionKeyboard(prs: Awaited<ReturnType<typeof getBatchPaymentPr
     );
   }
   keyboard.row().text("✅ Select All", "finance_batch_select_all").text("Clear", "finance_batch_clear");
-  keyboard.row().text("➡️ Choose Payment Method", "finance_batch_choose_method");
+  keyboard.row().text(requestedMethod ? "➡️ Pay Selected PRs" : "➡️ Choose Payment Method", "finance_batch_choose_method");
   keyboard.row().text("❌ Cancel", "finance_cancel");
   return keyboard;
 }
@@ -160,14 +173,14 @@ export async function handleFinanceBatchSupplierCallback(ctx: Context, groupInde
     _financeBatchSupplierName: group.supplierName,
     _financeBatchPrIds: prIds,
     _financeBatchSelectedPrIds: prIds,
-    _financeBatchMethod: undefined,
+    _financeBatchMethod: group.requestedMethod ?? undefined,
     paymentReference: undefined,
   };
   await upsertDraft(BigInt(from.id), "finance_batch_select_prs", nextData, user.id, "finance");
   await ctx.answerCallbackQuery();
   await ctx.reply(batchSelectionText(group.supplierName, prs, prIds), {
     parse_mode: "HTML",
-    reply_markup: batchSelectionKeyboard(prs, prIds),
+    reply_markup: batchSelectionKeyboard(prs, prIds, group.requestedMethod),
   });
 }
 
@@ -185,6 +198,10 @@ export async function handleFinanceBatchSupplierMethodCallback(
   const group = data._financePaymentGroups?.[groupIndex];
   if (!group) {
     await ctx.answerCallbackQuery({ text: "Supplier group expired. Reopen Pending Payments." });
+    return;
+  }
+  if (group.requestedMethod && group.requestedMethod !== method) {
+    await ctx.answerCallbackQuery({ text: "This PR group requested a different payment method." });
     return;
   }
   const prs = await getBatchPaymentPrs(group.prIds ?? []);
@@ -254,6 +271,11 @@ export async function handleFinanceBatchSelectionCallback(ctx: Context, action: 
       return;
     }
     await updateDraftData(telegramId, { _financeBatchSelectedPrIds: selectedIds } as any);
+    const requestedMethod = data._financeBatchMethod as "CASH" | "CHECK" | "CARD" | undefined;
+    if (requestedMethod) {
+      await handleFinanceBatchMethodCallback(ctx, requestedMethod);
+      return;
+    }
     await setDraftStep(telegramId, "finance_batch_choose_method");
     const prs = await getBatchPaymentPrs(selectedIds);
     const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
@@ -277,7 +299,7 @@ export async function handleFinanceBatchSelectionCallback(ctx: Context, action: 
   const prs = await getBatchPaymentPrs(allIds);
   await ctx.answerCallbackQuery();
   const text = batchSelectionText(data._financeBatchSupplierName, prs, selectedIds);
-  const keyboard = batchSelectionKeyboard(prs, selectedIds);
+  const keyboard = batchSelectionKeyboard(prs, selectedIds, data._financeBatchMethod);
   try {
     await ctx.editMessageText(text, { parse_mode: "HTML", reply_markup: keyboard });
   } catch {
@@ -293,6 +315,10 @@ export async function handleFinanceBatchMethodCallback(ctx: Context, method: "CA
   const draft = await getDraft(telegramId);
   const data = getDraftData(draft) as any;
   const selectedIds: string[] = data._financeBatchSelectedPrIds ?? [];
+  if (data._financeBatchMethod && data._financeBatchMethod !== method) {
+    await ctx.answerCallbackQuery({ text: "This PR group requested a different payment method." }).catch(() => {});
+    return;
+  }
   const prs = await getBatchPaymentPrs(selectedIds);
   if (prs.length === 0) {
     await ctx.answerCallbackQuery({ text: "No unpaid PRs remain in this selection." });

@@ -96,6 +96,14 @@ export function formatMrDraftReview(data: DraftData): string {
     text += `\n`;
   });
 
+  const requestedMethod = data.requestedPaymentMethod === "CASH"
+    ? "💵 Cash"
+    : data.requestedPaymentMethod === "CHECK"
+      ? "📝 Check"
+      : data.requestedPaymentMethod === "CARD"
+        ? "💳 Credit (Loan)"
+        : "Not selected";
+  text += `💳 <b>Requested Payment Method:</b> ${requestedMethod}\n`;
   text += `💳 <b>Purchase Status:</b> ⏳ Pending purchase\n`;
   text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n\n`;
   text += `✅ <b>Approvals:</b>\n`;

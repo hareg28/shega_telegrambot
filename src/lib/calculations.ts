@@ -55,6 +55,7 @@ export interface DraftData {
   supplierMode?: "ONE" | "MULTIPLE";
   // Purchase & Payment fields
   vatStatus?: string;
+  requestedPaymentMethod?: "CASH" | "CHECK" | "CARD";
   items?: MaterialDraftItem[] | PurchaseDraftItem[];
   _savedMrDrafts?: Array<{ id: string; savedAt: string; data: DraftData }>;
   _activeMrDraftId?: string;

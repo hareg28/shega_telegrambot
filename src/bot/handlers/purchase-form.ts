@@ -446,6 +446,18 @@ export async function handlePurchaseDraftMessage(
       return handleSetVatYN(ctx, text, data);
     case "set_vat_batch":
       return handleSetVatYN(ctx, text, data);
+    case "purchase_review":
+      if (["💵 Cash", "📝 Check", "💳 Credit"].includes(text)) {
+        const requestedPaymentMethod = text === "💵 Cash" ? "CASH" : text === "📝 Check" ? "CHECK" : "CARD";
+        await updateDraftData(BigInt(from.id), { requestedPaymentMethod });
+        const refreshed = await getDraft(BigInt(from.id));
+        await ctx.reply(formatPurchaseDraftReview(getDraftData(refreshed)), {
+          parse_mode: "HTML",
+          reply_markup: purchaseReviewKeyboard(),
+        });
+        return true;
+      }
+      return handlePurchaseItemsMenuAction(ctx, text, data, step);
     default:
       return handlePurchaseItemsMenuAction(ctx, text, data, step);
   }
@@ -1314,6 +1326,13 @@ async function handlePurchaseSubmit(
     return true;
   }
 
+  if (!saveAsDraft && !getDraftData(draft).requestedPaymentMethod) {
+    await ctx.reply("Choose the requested payment method first: Cash, Check, or Credit.", {
+      reply_markup: purchaseReviewKeyboard(),
+    });
+    return true;
+  }
+
   await setDraftStep(BigInt(from.id), "submitting");
   const user = await requirePurchaser(BigInt(from.id));
 
@@ -1411,6 +1430,7 @@ export async function handleResumePrDraft(ctx: Context, prId: string) {
       supplierBankName: pr.supplierBankName ?? undefined,
       accountNumber: pr.accountNumber ?? undefined,
       supplierId: pr.supplierId ?? undefined,
+      requestedPaymentMethod: pr.requestedPaymentMethod ?? undefined,
       vatStatus: pr.vatStatus,
       items: draftItems,
       _prId: prId,

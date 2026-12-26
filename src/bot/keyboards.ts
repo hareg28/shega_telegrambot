@@ -221,6 +221,10 @@ export function purchaseItemsMenuKeyboard(): Keyboard {
 
 export function purchaseReviewKeyboard(): Keyboard {
   return new Keyboard()
+    .text("💵 Cash")
+    .text("📝 Check")
+    .text("💳 Credit")
+    .row()
     .text("✅ Submit Purchase Request")
     .text("✏️ Edit Supplier")
     .row()

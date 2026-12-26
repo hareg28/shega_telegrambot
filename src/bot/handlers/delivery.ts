@@ -78,6 +78,11 @@ export async function handleDeliveryPettyCashCallback(ctx: Context, prId: string
       await ctx.reply("❌ Only an unpaid approved PR can be recorded in petty cash.");
       return;
     }
+    if (code === "PETTY_CASH_NOT_REQUESTED") {
+      await ctx.answerCallbackQuery({ text: "This PR requested Finance payment" }).catch(() => {});
+      await ctx.reply("❌ This PR requested payment by Finance. Petty cash is available only when Cash was selected in the request.");
+      return;
+    }
     console.error("Petty cash payment failed:", error);
     await ctx.answerCallbackQuery({ text: "Failed to record petty cash" }).catch(() => {});
     await ctx.reply("❌ Could not record this petty cash payment. Please try again.");
