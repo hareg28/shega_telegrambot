@@ -606,6 +606,6 @@ export function financeConfirmPaymentKeyboard(prId: string, method: "CASH" | "CH
     .text("❌ Cancel", "finance_cancel");
 }
 
-export function paymentReceiptKeyboard(prId: string): InlineKeyboard {
-  return new InlineKeyboard().text("🧾 Download Receipt", `payment_receipt:${prId}`);
+export function paymentReceiptKeyboard(paymentOrderNumber: string): InlineKeyboard {
+  return new InlineKeyboard().text("🧾 Download Payment Order Receipt", `payment_order_receipt:${paymentOrderNumber}`);
 }

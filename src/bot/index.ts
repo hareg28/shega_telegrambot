@@ -133,6 +133,7 @@ import {
   handleFinanceBatchMethodCallback,
   handleFinanceConfirmBatchPayment,
   handleDownloadPaymentReceipt,
+  handleDownloadPaymentOrderReceipt,
   handleFinanceDraftMessage,
 } from "./handlers/finance";
 import { MENU_LABELS } from "./keyboards";
@@ -748,6 +749,10 @@ export function createBot(): Bot {
     }
     if (data.startsWith("payment_receipt:")) {
       await handleDownloadPaymentReceipt(ctx, data.replace("payment_receipt:", ""));
+      return;
+    }
+    if (data.startsWith("payment_order_receipt:")) {
+      await handleDownloadPaymentOrderReceipt(ctx, data.replace("payment_order_receipt:", ""));
       return;
     }
     if (data === "finance_cancel") {

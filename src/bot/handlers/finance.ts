@@ -21,7 +21,7 @@ import {
 import { decimalToNumber, formatMoney, formatDate } from "@/lib/calculations";
 import { notifyPaymentCompleted } from "@/lib/notifications";
 import { upsertPurchaseRequestRows } from "@/lib/google-sheets";
-import { generatePaymentReceiptPdf } from "@/lib/export/pdf";
+import { generatePaymentOrderReceiptPdf, generatePaymentReceiptPdf } from "@/lib/export/pdf";
 import { createPaymentOrder } from "@/lib/payment-order";
 
 function esc(str: string | null | undefined): string {
@@ -497,8 +497,12 @@ export async function handleFinanceConfirmBatchPayment(ctx: Context, method: "CA
     `PRs: ${updatedPrs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Paid: <b>${updatedPrs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>\n` +
     `Method: <b>${methodText}</b>\nPO No.: <b>${esc(orderNumber)}</b>${paymentReference ? `\nReference: <b>${esc(paymentReference)}</b>` : ""}`,
-    { parse_mode: "HTML", reply_markup: mainMenuKeyboard(user) }
+    {
+      parse_mode: "HTML",
+      reply_markup: new InlineKeyboard().text("🧾 Download Payment Order Receipt", `payment_order_receipt:${orderNumber}`),
+    }
   );
+  await ctx.reply("Finance menu:", { reply_markup: mainMenuKeyboard(user) });
 
   await Promise.allSettled(updatedPrs.map(async (pr) => {
     await upsertPurchaseRequestRows(pr as any);
@@ -591,8 +595,31 @@ export async function handlePaymentHistoryFilter(
     return;
   }
 
-  await ctx.reply(`📜 <b>Payment History — ${methodLabel} · ${periodLabel}</b>\n${paidPrs.length} payment(s)`, { parse_mode: "HTML" });
+  const orderGroups = new Map<string, typeof paidPrs>();
+  const legacyPrs = paidPrs.filter((pr) => !pr.paymentOrderNumber);
   for (const pr of paidPrs) {
+    if (!pr.paymentOrderNumber) continue;
+    const group = orderGroups.get(pr.paymentOrderNumber) ?? [];
+    group.push(pr);
+    orderGroups.set(pr.paymentOrderNumber, group);
+  }
+  await ctx.reply(`📜 <b>Payment History — ${methodLabel} · ${periodLabel}</b>\n${orderGroups.size} payment order(s) · ${legacyPrs.length} older PR receipt(s)`, { parse_mode: "HTML" });
+  for (const [orderNumber, prs] of orderGroups) {
+    const first = prs[0];
+    const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
+    await ctx.reply(
+      `📄 <b>Payment Order ${esc(orderNumber)}</b>\n` +
+      `Supplier: <b>${esc(first.supplierName)}</b>\n` +
+      `Method: <b>${requestedMethodLabel(first.paymentMethod)}</b>\n` +
+      `PRs: <b>${prs.map((pr) => esc(pr.prNumber)).join(", ")}</b>\n` +
+      `Total: <b>ETB ${formatMoney(total)}</b> · Paid: ${first.paidAt ? formatDate(first.paidAt) : "—"}`,
+      {
+        parse_mode: "HTML",
+        reply_markup: new InlineKeyboard().text("🧾 Download Payment Order Receipt", `payment_order_receipt:${orderNumber}`),
+      }
+    );
+  }
+  for (const pr of legacyPrs) {
     await ctx.reply(formatPrDetails(pr), {
       parse_mode: "HTML",
       reply_markup: new InlineKeyboard()
@@ -767,7 +794,7 @@ export async function handleFinanceConfirmPayment(
     `Purchaser and Administrators have been notified.`,
     {
       parse_mode: "HTML",
-      reply_markup: paymentReceiptKeyboard(prId),
+      reply_markup: paymentReceiptKeyboard(paymentOrder.orderNumber),
     }
   );
   await ctx.reply("Finance menu:", { reply_markup: mainMenuKeyboard(user) });
@@ -895,5 +922,38 @@ export async function handleDownloadPaymentReceipt(ctx: Context, prId: string) {
   const pdf = await generatePaymentReceiptPdf(pr);
   await ctx.replyWithDocument(new InputFile(pdf, `${pr.prNumber}-payment-receipt.pdf`), {
     caption: `🧾 Payment receipt for ${pr.prNumber}`,
+  });
+}
+
+export async function handleDownloadPaymentOrderReceipt(ctx: Context, orderNumber: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "FINANCE", "ADMINISTRATOR", "VIEWER", "PURCHASER")) {
+    await ctx.answerCallbackQuery({ text: "Access denied" }).catch(() => {});
+    return;
+  }
+  const order = await prisma.paymentOrder.findUnique({
+    where: { orderNumber },
+    include: { createdBy: true },
+  });
+  const prs = await prisma.purchaseRequest.findMany({
+    where: { paymentOrderNumber: orderNumber, paymentStatus: "PAID" },
+    include: {
+      items: true,
+      paidBy: true,
+      materialRequest: { include: { requestedBy: true, items: true } },
+    },
+    orderBy: { prNumber: "asc" },
+  });
+  if (!order || prs.length === 0) {
+    await ctx.answerCallbackQuery({ text: "Payment order receipt not found" }).catch(() => {});
+    await ctx.reply("❌ No paid PRs were found for this payment order.");
+    return;
+  }
+  await ctx.answerCallbackQuery({ text: "Preparing payment order receipt…" }).catch(() => {});
+  const pdf = await generatePaymentOrderReceiptPdf(order, prs);
+  await ctx.replyWithDocument(new InputFile(pdf, `${order.orderNumber}-payment-receipt.pdf`), {
+    caption: `🧾 Payment Order receipt ${order.orderNumber} · ${prs.length} PR(s)`,
   });
 }

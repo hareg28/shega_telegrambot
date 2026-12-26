@@ -364,5 +364,67 @@ export async function generatePaymentReceiptPdf(pr: any): Promise<Buffer> {
   });
 }
 
+export async function generatePaymentOrderReceiptPdf(order: any, prs: any[]): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ margin: PAGE_MARGIN, size: "A4", bufferPages: true });
+    const chunks: Buffer[] = [];
+    doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+
+    const label = (text: string): Cell => ({ text, bold: true, fill: LABEL_FILL, color: NAVY });
+    const firstPr = prs[0];
+    const method = order.method === "CASH" ? "Cash" : order.method === "CHECK" ? "Check" : "Credit (Loan)";
+    let y = CONTENT_TOP;
+    doc.font("Helvetica-Bold").fontSize(15).fillColor(NAVY).text("PAYMENT ORDER RECEIPT", PAGE_MARGIN, y, {
+      width: CONTENT_WIDTH,
+      align: "center",
+    });
+    y = drawTable(doc, [
+      [label("Payment Order No."), { text: asText(order.orderNumber) }, label("Payment Status"), { text: "Paid" }],
+      [label("Paid Date"), { text: firstPr?.paidAt ? formatDate(firstPr.paidAt) : formatDate(order.createdAt) }, label("Payment Method"), { text: method }],
+      [label("Supplier"), { text: asText(order.supplierName) }, label("Processed By"), { text: asText(order.createdBy?.fullName) }],
+      [label("Company"), { text: asText(firstPr?.supplierCompanyName) }, label("Bank Name"), { text: asText(firstPr?.supplierBankName) }],
+      [label("Account No."), { text: asText(firstPr?.accountNumber) }, label("Reference"), { text: asText(order.paymentReference) }],
+      [label("PR Count"), { text: String(prs.length) }, label("Total Order"), { text: `ETB ${formatMoney(order.total)}` }],
+    ], [105, 160, 105, 157], y + 32);
+
+    y = sectionTitle(doc, "PURCHASED MATERIALS BY PR", y + 13);
+    const itemHeader: Cell[] = [
+      { text: "No.", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Description", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Qty", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Unit", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Amount (ETB)", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    ];
+    for (const pr of prs) {
+      y = sectionTitle(doc, `PR ${asText(pr.prNumber)}  |  MR ${asText(pr.materialRequest?.mrNumber)}  |  ${asText(pr.materialRequest?.projectName)}`, y + 8);
+      y = drawTable(doc, [
+        itemHeader,
+        ...(pr.items ?? []).map((item: any, index: number): Cell[] => [
+          { text: String(index + 1), align: "center" },
+          { text: asText(item.itemName) },
+          { text: String(decimalToNumber(item.quantity)), align: "right" },
+          { text: asText(item.unit), align: "center" },
+          { text: formatMoney(item.amount), align: "right" },
+        ]),
+      ], [30, 255, 55, 65, 122], y, itemHeader);
+      y += 8;
+    }
+
+    const subtotal = prs.reduce((sum, pr) => sum + decimalToNumber(pr.subtotal), 0);
+    const vatAmount = prs.reduce((sum, pr) => sum + decimalToNumber(pr.vatAmount), 0);
+    const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
+    y = sectionTitle(doc, "PAYMENT SUMMARY", y + 8);
+    drawTable(doc, [
+      [label("Total Before VAT"), { text: `ETB ${formatMoney(subtotal)}`, align: "right" }],
+      [label("VAT"), { text: `ETB ${formatMoney(vatAmount)}`, align: "right" }],
+      [{ text: "TOTAL PAID", bold: true, fill: NAVY, color: "#FFFFFF" }, { text: `ETB ${formatMoney(total)}`, bold: true, fill: NAVY, color: "#FFFFFF", align: "right" }],
+    ], [190, 337], y + 4);
+    drawHeaderAndFooter(doc);
+    doc.end();
+  });
+}
+
 /** @deprecated Use generateMaterialRequestPdf */
 export const generatePurchaseRequestPdf = generateMaterialRequestPdf;
