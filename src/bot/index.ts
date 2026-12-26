@@ -121,6 +121,7 @@ import {
 } from "./handlers/delivery";
 import {
   handlePendingPayments,
+  handleFinancePaymentCategoryCallback,
   handlePaymentHistory,
   handleFinancePayCallback,
   handleFinanceConfirmPayment,
@@ -682,6 +683,15 @@ export function createBot(): Bot {
       const method = parts[0] as "CASH" | "CHECK" | "CARD";
       const prId = parts.slice(1).join(":");
       await handleFinanceConfirmPayment(ctx, method, prId);
+      return;
+    }
+    if (data === "finance_payment_categories") {
+      await handleFinancePaymentCategoryCallback(ctx, null);
+      return;
+    }
+    if (data.startsWith("finance_payment_category:")) {
+      const method = data.replace("finance_payment_category:", "");
+      await handleFinancePaymentCategoryCallback(ctx, method as "CASH" | "CHECK" | "CARD" | "UNSPECIFIED");
       return;
     }
     if (data.startsWith("finance_batch_group:")) {

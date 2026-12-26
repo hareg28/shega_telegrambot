@@ -33,6 +33,35 @@ function requestedMethodLabel(method: string | null | undefined): string {
   return "Not selected";
 }
 
+type PendingPaymentGroup = {
+  key: string;
+  supplierName: string;
+  requestedMethod: "CASH" | "CHECK" | "CARD" | null;
+  prIds: string[];
+  totalAmount: number;
+};
+
+function categoryLabel(method: "CASH" | "CHECK" | "CARD" | null) {
+  return method === "CASH" ? "💵 Cash" : method === "CHECK" ? "📝 Check" : method === "CARD" ? "💳 Credit" : "⚠️ Method not selected";
+}
+
+async function showPaymentCategoryMenu(ctx: Context, groups: PendingPaymentGroup[]) {
+  const methods: Array<"CASH" | "CHECK" | "CARD" | null> = ["CASH", "CHECK", "CARD", null];
+  const keyboard = new InlineKeyboard();
+  for (const method of methods) {
+    const methodGroups = groups.filter((group) => group.requestedMethod === method);
+    const count = methodGroups.reduce((sum, group) => sum + group.prIds.length, 0);
+    if (count === 0) continue;
+    const total = methodGroups.reduce((sum, group) => sum + group.totalAmount, 0);
+    const callbackMethod = method ?? "UNSPECIFIED";
+    keyboard.text(`${categoryLabel(method)} · ${count} PRs · ETB ${formatMoney(total)}`, `finance_payment_category:${callbackMethod}`).row();
+  }
+  await ctx.reply("💳 <b>Pending Payments by Method</b>\nChoose a payment category to view its unpaid PRs:", {
+    parse_mode: "HTML",
+    reply_markup: keyboard,
+  });
+}
+
 export async function handlePendingPayments(ctx: Context) {
   const from = ctx.from;
   if (!from) return;
@@ -75,48 +104,79 @@ export async function handlePendingPayments(ctx: Context) {
     groups.set(key, group);
   }
 
-  const paymentGroups = [...groups.entries()].map(([key, group]) => ({
+  const paymentGroups: PendingPaymentGroup[] = [...groups.entries()].map(([key, group]) => ({
     key,
     supplierName: group.supplierName,
     requestedMethod: group.requestedMethod,
     prIds: group.prs.map((pr) => pr.id),
+    totalAmount: group.prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0),
   }));
   await upsertDraft(BigInt(from.id), "finance_batch_choose_supplier", {
     flowType: "finance",
+    _financeAllPaymentGroups: paymentGroups,
     _financePaymentGroups: paymentGroups,
   } as any, user.id, "finance");
+  await showPaymentCategoryMenu(ctx, paymentGroups);
+}
 
-  await ctx.reply(`💳 <b>Pending Payments (${pendingPrs.length} PRs):</b>\n\nChoose a supplier to pay one or more PRs together:`, {
-    parse_mode: "HTML",
-  });
+export async function handleFinancePaymentCategoryCallback(ctx: Context, method: "CASH" | "CHECK" | "CARD" | "UNSPECIFIED" | null) {
+  const from = ctx.from;
+  if (!from) return;
+  await requireFinance(BigInt(from.id));
+  const telegramId = BigInt(from.id);
+  const draft = await getDraft(telegramId);
+  const data = getDraftData(draft) as any;
+  const allGroups = (data._financeAllPaymentGroups ?? data._financePaymentGroups ?? []) as PendingPaymentGroup[];
+  if (!allGroups.length) {
+    await ctx.answerCallbackQuery({ text: "Payment list expired. Reopen Pending Payments." });
+    return;
+  }
 
-  for (const [index, group] of [...groups.values()].entries()) {
-    const total = group.prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
-    const prList = group.prs.map((pr) =>
+  if (method === null) {
+    await ctx.answerCallbackQuery();
+    await showPaymentCategoryMenu(ctx, allGroups);
+    return;
+  }
+
+  const selectedMethod = method === "UNSPECIFIED" ? null : method;
+  const groups = allGroups.filter((group) => group.requestedMethod === selectedMethod);
+  if (!groups.length) {
+    await ctx.answerCallbackQuery({ text: "No unpaid PRs in that category." });
+    return;
+  }
+  await updateDraftData(telegramId, {
+    _financePaymentGroups: groups,
+    _financePaymentCategory: method,
+  } as any);
+  await setDraftStep(telegramId, "finance_batch_choose_supplier");
+  await ctx.answerCallbackQuery();
+  await ctx.reply(`${categoryLabel(selectedMethod)} <b>Pending PRs</b>\nChoose a supplier or select PRs to pay together:`, { parse_mode: "HTML" });
+
+  for (const [index, group] of groups.entries()) {
+    const prs = await getBatchPaymentPrs(group.prIds);
+    const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
+    const prList = prs.map((pr) =>
       `• <b>${esc(pr.prNumber)}</b> — ${esc(pr.materialRequest.projectName)} — ETB ${formatMoney(pr.grandTotal)}\n` +
       `   Payment method: <b>${requestedMethodLabel(pr.requestedPaymentMethod)}</b>`
     ).join("\n");
-    const text = `🎯 <b>${esc(group.supplierName)}</b>\n${prList}\n\n` +
-      `PRs: <b>${group.prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>` +
-      (group.requestedMethod
-        ? `\nRequested method: <b>${requestedMethodLabel(group.requestedMethod)}</b>`
-        : "\nRequested method: <b>Not specified (legacy PR)</b>");
     const keyboard = new InlineKeyboard()
       .text(`☑️ Select PRs · ETB ${formatMoney(total)}`, `finance_batch_group:${index}`)
       .row();
     if (group.requestedMethod) {
-      const methodLabel = group.requestedMethod === "CASH" ? "Cash" : group.requestedMethod === "CHECK" ? "Check" : "Credit";
-      keyboard.text(`➡️ Pay using ${methodLabel} · ETB ${formatMoney(total)}`, `finance_batch_pay:${group.requestedMethod}:${index}`);
+      keyboard.text(`➡️ Pay using ${requestedMethodLabel(group.requestedMethod)} · ETB ${formatMoney(total)}`, `finance_batch_pay:${group.requestedMethod}:${index}`);
     } else {
       keyboard.text("💵 Cash", `finance_batch_pay:CASH:${index}`)
         .text("📝 Check", `finance_batch_pay:CHECK:${index}`)
         .text("💳 Credit", `finance_batch_pay:CARD:${index}`);
     }
-    await ctx.reply(text, {
-      parse_mode: "HTML",
-      reply_markup: keyboard,
-    });
+    await ctx.reply(
+      `🎯 <b>${esc(group.supplierName)}</b>\n${prList}\n\nPRs: <b>${prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>`,
+      { parse_mode: "HTML", reply_markup: keyboard }
+    );
   }
+  await ctx.reply("Return to payment categories:", {
+    reply_markup: new InlineKeyboard().text("⬅️ Payment Categories", "finance_payment_categories"),
+  });
 }
 
 async function getBatchPaymentPrs(prIds: string[]) {
