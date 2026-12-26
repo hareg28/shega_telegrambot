@@ -26,6 +26,13 @@ function esc(str: string | null | undefined): string {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function requestedMethodLabel(method: string | null | undefined): string {
+  if (method === "CASH") return "Cash";
+  if (method === "CHECK") return "Check";
+  if (method === "CARD") return "Credit (Loan)";
+  return "Not selected";
+}
+
 export async function handlePendingPayments(ctx: Context) {
   const from = ctx.from;
   if (!from) return;
@@ -86,12 +93,13 @@ export async function handlePendingPayments(ctx: Context) {
   for (const [index, group] of [...groups.values()].entries()) {
     const total = group.prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
     const prList = group.prs.map((pr) =>
-      `• <b>${esc(pr.prNumber)}</b> — ${esc(pr.materialRequest.projectName)} — ETB ${formatMoney(pr.grandTotal)}`
+      `• <b>${esc(pr.prNumber)}</b> — ${esc(pr.materialRequest.projectName)} — ETB ${formatMoney(pr.grandTotal)}\n` +
+      `   Payment method: <b>${requestedMethodLabel(pr.requestedPaymentMethod)}</b>`
     ).join("\n");
     const text = `🎯 <b>${esc(group.supplierName)}</b>\n${prList}\n\n` +
       `PRs: <b>${group.prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>` +
       (group.requestedMethod
-        ? `\nRequested method: <b>${group.requestedMethod === "CASH" ? "Cash" : group.requestedMethod === "CHECK" ? "Check" : "Credit (Loan)"}</b>`
+        ? `\nRequested method: <b>${requestedMethodLabel(group.requestedMethod)}</b>`
         : "\nRequested method: <b>Not specified (legacy PR)</b>");
     const keyboard = new InlineKeyboard()
       .text(`☑️ Select PRs · ETB ${formatMoney(total)}`, `finance_batch_group:${index}`)
@@ -133,7 +141,7 @@ function batchSelectionKeyboard(
   const keyboard = new InlineKeyboard();
   for (const pr of prs) {
     keyboard.row().text(
-      `${selected.has(pr.id) ? "✅" : "⬜"} ${pr.prNumber} · ${pr.materialRequest.projectName} · ETB ${formatMoney(pr.grandTotal)}`,
+      `${selected.has(pr.id) ? "✅" : "⬜"} ${pr.prNumber} · ${pr.materialRequest.projectName} · ETB ${formatMoney(pr.grandTotal)} · ${requestedMethodLabel(pr.requestedPaymentMethod)}`,
       `finance_batch_toggle:${pr.id}`
     );
   }
