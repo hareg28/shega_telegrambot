@@ -122,6 +122,10 @@ import {
   handlePaymentHistory,
   handleFinancePayCallback,
   handleFinanceConfirmPayment,
+  handleFinanceBatchSupplierCallback,
+  handleFinanceBatchSelectionCallback,
+  handleFinanceBatchMethodCallback,
+  handleFinanceConfirmBatchPayment,
   handleDownloadPaymentReceipt,
   handleFinanceDraftMessage,
 } from "./handlers/finance";
@@ -670,6 +674,41 @@ export function createBot(): Bot {
       const method = parts[0] as "CASH" | "CHECK" | "CARD";
       const prId = parts.slice(1).join(":");
       await handleFinanceConfirmPayment(ctx, method, prId);
+      return;
+    }
+    if (data.startsWith("finance_batch_group:")) {
+      const index = Number(data.replace("finance_batch_group:", ""));
+      await handleFinanceBatchSupplierCallback(ctx, index);
+      return;
+    }
+    if (data.startsWith("finance_batch_toggle:")) {
+      await handleFinanceBatchSelectionCallback(ctx, "toggle", data.replace("finance_batch_toggle:", ""));
+      return;
+    }
+    if (data === "finance_batch_select_all") {
+      await handleFinanceBatchSelectionCallback(ctx, "all");
+      return;
+    }
+    if (data === "finance_batch_clear") {
+      await handleFinanceBatchSelectionCallback(ctx, "clear");
+      return;
+    }
+    if (data === "finance_batch_choose_method") {
+      await handleFinanceBatchSelectionCallback(ctx, "methods");
+      return;
+    }
+    if (data === "finance_batch_back_selection") {
+      await handleFinanceBatchSelectionCallback(ctx, "back");
+      return;
+    }
+    if (data.startsWith("finance_batch_method:")) {
+      const method = data.replace("finance_batch_method:", "") as "CASH" | "CHECK" | "CARD";
+      await handleFinanceBatchMethodCallback(ctx, method);
+      return;
+    }
+    if (data.startsWith("finance_batch_confirm:")) {
+      const method = data.replace("finance_batch_confirm:", "") as "CASH" | "CHECK" | "CARD";
+      await handleFinanceConfirmBatchPayment(ctx, method);
       return;
     }
     if (data.startsWith("payment_receipt:")) {
