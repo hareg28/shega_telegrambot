@@ -219,11 +219,11 @@ export function purchaseItemsMenuKeyboard(): Keyboard {
     .resized();
 }
 
-export function purchaseReviewKeyboard(): Keyboard {
+export function purchaseReviewKeyboard(selectedMethod?: "CASH" | "CHECK" | "CARD"): Keyboard {
   return new Keyboard()
-    .text("💵 Cash")
-    .text("📝 Check")
-    .text("💳 Credit")
+    .text(`${selectedMethod === "CASH" ? "✅ " : ""}💵 Cash`)
+    .text(`${selectedMethod === "CHECK" ? "✅ " : ""}📝 Check`)
+    .text(`${selectedMethod === "CARD" ? "✅ " : ""}💳 Credit`)
     .row()
     .text("✅ Submit Purchase Request")
     .text("✏️ Edit Supplier")

@@ -447,13 +447,13 @@ export async function handlePurchaseDraftMessage(
     case "set_vat_batch":
       return handleSetVatYN(ctx, text, data);
     case "purchase_review":
-      if (["💵 Cash", "📝 Check", "💳 Credit"].includes(text)) {
-        const requestedPaymentMethod = text === "💵 Cash" ? "CASH" : text === "📝 Check" ? "CHECK" : "CARD";
+      if (text.includes("💵 Cash") || text.includes("📝 Check") || text.includes("💳 Credit")) {
+        const requestedPaymentMethod = text.includes("💵 Cash") ? "CASH" : text.includes("📝 Check") ? "CHECK" : "CARD";
         await updateDraftData(BigInt(from.id), { requestedPaymentMethod });
         const refreshed = await getDraft(BigInt(from.id));
         await ctx.reply(formatPurchaseDraftReview(getDraftData(refreshed)), {
           parse_mode: "HTML",
-          reply_markup: purchaseReviewKeyboard(),
+          reply_markup: purchaseReviewKeyboard(requestedPaymentMethod),
         });
         return true;
       }
@@ -595,7 +595,7 @@ async function handlePurchaseItemsMenuAction(
         const freshDraft = await getDraft(BigInt(from.id));
         await ctx.reply(formatPurchaseDraftReview(getDraftData(freshDraft)), {
           parse_mode: "HTML",
-          reply_markup: purchaseReviewKeyboard(),
+          reply_markup: purchaseReviewKeyboard(getDraftData(freshDraft).requestedPaymentMethod),
         });
         return true;
       }
@@ -895,7 +895,7 @@ async function selectSupplier(
   await setDraftStep(BigInt(from.id), "purchase_review");
   await ctx.reply(
     `✅ Supplier selected: <b>${supplierName}</b>\n\n${formatPurchaseDraftReview(getDraftData(await getDraft(BigInt(from.id))))}`,
-    { parse_mode: "HTML", reply_markup: purchaseReviewKeyboard() }
+    { parse_mode: "HTML", reply_markup: purchaseReviewKeyboard(getDraftData(await getDraft(BigInt(from.id))).requestedPaymentMethod) }
   );
 }
 
@@ -1328,7 +1328,7 @@ async function handlePurchaseSubmit(
 
   if (!saveAsDraft && !getDraftData(draft).requestedPaymentMethod) {
     await ctx.reply("Choose the requested payment method first: Cash, Check, or Credit.", {
-      reply_markup: purchaseReviewKeyboard(),
+      reply_markup: purchaseReviewKeyboard(getDraftData(draft).requestedPaymentMethod),
     });
     return true;
   }
@@ -1443,7 +1443,7 @@ export async function handleResumePrDraft(ctx: Context, prId: string) {
   const draft = await getDraft(BigInt(from.id));
   await ctx.reply(`▶️ Resuming draft <b>${pr.prNumber}</b>\n\n` + formatPurchaseDraftReview(getDraftData(draft)), {
     parse_mode: "HTML",
-    reply_markup: purchaseReviewKeyboard(),
+    reply_markup: purchaseReviewKeyboard(getDraftData(draft).requestedPaymentMethod),
   });
 }
 
@@ -1466,7 +1466,7 @@ export async function handleResumeSavedPurchaseDraft(ctx: Context, draftId: stri
   await ctx.answerCallbackQuery();
   await ctx.reply(`▶️ Resuming saved purchase draft\n\n${formatPurchaseDraftReview(getDraftData(draft))}`, {
     parse_mode: "HTML",
-    reply_markup: purchaseReviewKeyboard(),
+    reply_markup: purchaseReviewKeyboard(getDraftData(draft).requestedPaymentMethod),
   });
 }
 

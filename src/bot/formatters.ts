@@ -375,9 +375,11 @@ export function formatPrListItem(
 
   const mrLabel = pr.materialRequest?.mrNumber ? ` | MR: ${pr.materialRequest.mrNumber}` : "";
   const isPaid = (pr as any).paymentStatus === "PAID";
+  const requestedMethod = (pr as any).requestedPaymentMethod;
+  const requestedLabel = requestedMethod === "CASH" ? "Cash" : requestedMethod === "CHECK" ? "Check" : requestedMethod === "CARD" ? "Credit (Loan)" : "Not selected";
   const payLabel = isPaid
     ? ` | 💳 Paid (${(pr as any).paymentMethod === "CASH" ? "Cash" : (pr as any).paymentMethod === "CHECK" ? "Check" : "Credit (Loan)"})`
-    : " | 💳 Unpaid";
+    : ` | 💳 Unpaid · Requested: ${requestedLabel}`;
 
   return `${statusEmoji} *${pr.prNumber}* — ${pr.materialRequest?.projectName || "—"}\n   ${statusLabel(pr.status)}${mrLabel}${payLabel}`;
 }
@@ -395,6 +397,13 @@ export function formatPrDetails(pr: any): string {
   text += `📄 PR No. : <b>${esc(cleanPrNumber(pr.prNumber))}</b>\n`;
   const isPaid = pr.paymentStatus === "PAID";
   const payMethod = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : pr.paymentMethod === "CARD" ? "💳 Credit (Loan)" : "—";
+  const requestedMethod = pr.requestedPaymentMethod === "CASH"
+    ? "💵 Cash"
+    : pr.requestedPaymentMethod === "CHECK"
+      ? "📝 Check"
+      : pr.requestedPaymentMethod === "CARD"
+        ? "💳 Credit (Loan)"
+        : "Not selected";
   if (isPaid && pr.paidAt) {
     text += `📅 Paid Date: <b>${formatDate(pr.paidAt)}</b>\n`;
   }
@@ -433,6 +442,7 @@ export function formatPrDetails(pr: any): string {
   text += `👉 VAT Amount:     <b>ETB ${formatMoney(safeNumber(pr.vatAmount))}</b>\n`;
   text += `👉 Total with VAT: <b>ETB ${formatMoney(safeNumber(pr.grandTotal))}</b>\n\n`;
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
+  text += `💳 <b>Requested Payment Method:</b> ${requestedMethod}\n`;
   text += `💳 <b>Payment Status:</b> ${isPaid ? `✅ Paid (${payMethod}${pr.paymentReference ? ` - Ref: ${esc(pr.paymentReference)}` : ""})` : "⏳ Pending Finance"}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>—</b>\n`;
