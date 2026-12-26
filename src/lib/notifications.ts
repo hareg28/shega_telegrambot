@@ -325,7 +325,8 @@ function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | 
         ? "💳 Credit (Loan)"
         : "Not selected";
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
-  text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"} · <b>Payment Method:</b> ${requestedMethod}\n\n`;
+  text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n`;
+  text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>${esc(coordinatorName ?? "Pending")}</b>\n`;
   text += `• Project Manager: <b>${esc(managerName ?? "Pending")}</b>`;
