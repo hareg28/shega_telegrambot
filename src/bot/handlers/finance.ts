@@ -489,11 +489,12 @@ export async function handleFinanceConfirmBatchPayment(ctx: Context, method: "CA
 
   const total = updatedPrs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
   const methodText = method === "CASH" ? "Cash" : method === "CHECK" ? "Check" : "Credit";
+  const orderNumber = updatedPrs.find((pr) => pr.paymentOrderNumber)?.paymentOrderNumber ?? paymentOrder?.orderNumber ?? "—";
   await ctx.reply(
     `✅ <b>Batch payment recorded</b>\nSupplier: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
     `PRs: ${updatedPrs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Paid: <b>${updatedPrs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>\n` +
-    `Method: <b>${methodText}</b>\nPayment Order: <b>${esc(paymentOrder?.orderNumber ?? "—")}</b>${paymentReference ? `\nReference: <b>${esc(paymentReference)}</b>` : ""}`,
+    `Method: <b>${methodText}</b>\nPO No.: <b>${esc(orderNumber)}</b>${paymentReference ? `\nReference: <b>${esc(paymentReference)}</b>` : ""}`,
     { parse_mode: "HTML", reply_markup: mainMenuKeyboard(user) }
   );
 
