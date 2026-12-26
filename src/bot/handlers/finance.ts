@@ -89,10 +89,15 @@ export async function handlePendingPayments(ctx: Context) {
       `PRs: <b>${group.prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>`;
     await ctx.reply(text, {
       parse_mode: "HTML",
-      reply_markup: new InlineKeyboard().text(
-        `💳 Select ${group.prs.length} PR${group.prs.length === 1 ? "" : "s"} · ETB ${formatMoney(total)}`,
-        `finance_batch_group:${index}`
-      ),
+      reply_markup: new InlineKeyboard()
+        .text(
+          `☑️ Select PRs · ETB ${formatMoney(total)}`,
+          `finance_batch_group:${index}`
+        )
+        .row()
+        .text("💵 Cash", `finance_batch_pay:CASH:${index}`)
+        .text("📝 Check", `finance_batch_pay:CHECK:${index}`)
+        .text("💳 Credit", `finance_batch_pay:CARD:${index}`),
     });
   }
 }
@@ -164,6 +169,61 @@ export async function handleFinanceBatchSupplierCallback(ctx: Context, groupInde
     parse_mode: "HTML",
     reply_markup: batchSelectionKeyboard(prs, prIds),
   });
+}
+
+export async function handleFinanceBatchSupplierMethodCallback(
+  ctx: Context,
+  groupIndex: number,
+  method: "CASH" | "CHECK" | "CARD"
+) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireFinance(BigInt(from.id));
+  const telegramId = BigInt(from.id);
+  const draft = await getDraft(telegramId);
+  const data = getDraftData(draft) as any;
+  const group = data._financePaymentGroups?.[groupIndex];
+  if (!group) {
+    await ctx.answerCallbackQuery({ text: "Supplier group expired. Reopen Pending Payments." });
+    return;
+  }
+  const prs = await getBatchPaymentPrs(group.prIds ?? []);
+  if (prs.length === 0) {
+    await ctx.answerCallbackQuery({ text: "No unpaid PRs remain for this supplier." });
+    await ctx.reply("✅ Those PRs are already paid. Reopen Pending Payments for the current list.");
+    return;
+  }
+  const prIds = prs.map((pr) => pr.id);
+  const batchData = {
+    ...data,
+    _financeBatchSupplierName: group.supplierName,
+    _financeBatchPrIds: prIds,
+    _financeBatchSelectedPrIds: prIds,
+    _financeBatchMethod: method,
+    paymentReference: undefined,
+  };
+  const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
+  if (method === "CHECK") {
+    await upsertDraft(telegramId, "awaiting_batch_check_reference", batchData, user.id, "finance");
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `📝 <b>Check payment for ${prs.length} PRs</b>\nSupplier: <b>${esc(group.supplierName)}</b>\n` +
+      `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\nTotal: <b>ETB ${formatMoney(total)}</b>\n\n` +
+      `Enter one shared check/bank reference. Payment will be recorded only after confirmation.`,
+      { parse_mode: "HTML", reply_markup: cancelKeyboard() }
+    );
+    return;
+  }
+  await upsertDraft(telegramId, "awaiting_batch_payment_confirmation", batchData, user.id, "finance");
+  await ctx.answerCallbackQuery();
+  await ctx.reply(
+    `💳 <b>Confirm one payment for ${prs.length} PRs</b>\n` +
+    `Supplier: <b>${esc(group.supplierName)}</b>\n` +
+    `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
+    `Total: <b>ETB ${formatMoney(total)}</b>\nMethod: <b>${method === "CASH" ? "Cash" : "Credit"}</b>\n\n` +
+    `No PR will be marked Paid until you confirm below.`,
+    { parse_mode: "HTML", reply_markup: financeBatchConfirmKeyboard(method) }
+  );
 }
 
 export async function handleFinanceBatchSelectionCallback(ctx: Context, action: string, prId?: string) {

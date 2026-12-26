@@ -123,6 +123,7 @@ import {
   handleFinancePayCallback,
   handleFinanceConfirmPayment,
   handleFinanceBatchSupplierCallback,
+  handleFinanceBatchSupplierMethodCallback,
   handleFinanceBatchSelectionCallback,
   handleFinanceBatchMethodCallback,
   handleFinanceConfirmBatchPayment,
@@ -679,6 +680,11 @@ export function createBot(): Bot {
     if (data.startsWith("finance_batch_group:")) {
       const index = Number(data.replace("finance_batch_group:", ""));
       await handleFinanceBatchSupplierCallback(ctx, index);
+      return;
+    }
+    if (data.startsWith("finance_batch_pay:")) {
+      const [, method, groupIndex] = data.split(":");
+      await handleFinanceBatchSupplierMethodCallback(ctx, Number(groupIndex), method as "CASH" | "CHECK" | "CARD");
       return;
     }
     if (data.startsWith("finance_batch_toggle:")) {
