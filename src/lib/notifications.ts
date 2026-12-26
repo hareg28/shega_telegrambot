@@ -239,7 +239,7 @@ function formatMrSummaryHtml(
     items: { itemName: string; quantity: unknown; unit: string }[];
   },
   decision?: { label: "Approved By" | "Rejected By"; name?: string | null },
-  purchase?: { prNumber: string; status: string; paymentStatus: string; paymentMethod?: string | null }
+  purchase?: { prNumber: string; status: string; paymentStatus: string; paymentMethod?: string | null; requestedPaymentMethod?: string | null }
 ) {
   const company = getCompanyName();
   const boqName = mr.boq?.trim() || "Material List";
@@ -270,7 +270,15 @@ function formatMrSummaryHtml(
     ? `✅ Paid${purchase.paymentMethod ? ` (${purchase.paymentMethod === "CASH" ? "Cash" : purchase.paymentMethod === "CHECK" ? "Check" : "Credit (Loan)"})` : ""}`
     : "⏳ Pending Finance";
   text += `\n💳 <b>Purchase Status:</b> ${esc(purchaseStatus)}\n`;
-  text += `💳 <b>Payment Status:</b> ${esc(paymentStatus)}\n\n`;
+  const requestedMethod = purchase?.requestedPaymentMethod === "CASH"
+    ? "💵 Cash"
+    : purchase?.requestedPaymentMethod === "CHECK"
+      ? "📝 Check"
+      : purchase?.requestedPaymentMethod === "CARD"
+        ? "💳 Credit (Loan)"
+        : "Not selected";
+  text += `💳 <b>Payment Status:</b> ${esc(paymentStatus)}\n`;
+  text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>${esc(decision?.name || "Pending")}</b>\n`;
   text += `• Project Manager: <b>Pending</b>`;
@@ -308,8 +316,16 @@ function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | 
   text += `👉 Total with VAT: <b>ETB ${formatMoney(decimalToNumber(pr.grandTotal))}</b>\n\n`;
   const paid = pr.paymentStatus === "PAID";
   const method = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit (Loan)";
+  const requestedMethod = pr.requestedPaymentMethod === "CASH"
+    ? "💵 Cash"
+    : pr.requestedPaymentMethod === "CHECK"
+      ? "📝 Check"
+      : pr.requestedPaymentMethod === "CARD"
+        ? "💳 Credit (Loan)"
+        : "Not selected";
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
-  text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n\n`;
+  text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n`;
+  text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>${esc(coordinatorName ?? "Pending")}</b>\n`;
   text += `• Project Manager: <b>${esc(managerName ?? "Pending")}</b>`;
@@ -685,7 +701,7 @@ export async function syncEntityToGroup(entityType: "MaterialRequest" | "Purchas
     const latestPurchase = await prisma.purchaseRequest.findFirst({
       where: { materialRequestId: mr.id, status: { not: "DRAFT" } },
       orderBy: [{ createdAt: "desc" }, { prNumber: "desc" }],
-      select: { prNumber: true, status: true, paymentStatus: true, paymentMethod: true },
+      select: { prNumber: true, status: true, paymentStatus: true, paymentMethod: true, requestedPaymentMethod: true },
     });
     const latestAction = mr.approvalHistory[0];
     const decision =

@@ -96,16 +96,9 @@ export function formatMrDraftReview(data: DraftData): string {
     text += `\n`;
   });
 
-  const requestedMethod = data.requestedPaymentMethod === "CASH"
-    ? "💵 Cash"
-    : data.requestedPaymentMethod === "CHECK"
-      ? "📝 Check"
-      : data.requestedPaymentMethod === "CARD"
-        ? "💳 Credit (Loan)"
-        : "Not selected";
-  text += `💳 <b>Requested Payment Method:</b> ${requestedMethod}\n`;
   text += `💳 <b>Purchase Status:</b> ⏳ Pending purchase\n`;
-  text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n\n`;
+  text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n`;
+  text += `\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <i>Pending</i>\n`;
   text += `• Project Manager: <i>Pending</i>`;
@@ -173,7 +166,15 @@ export function formatPurchaseDraftReview(data: DraftData): string {
   text += `👉 Total with VAT: <b>ETB ${grandTotal > 0 ? formatMoney(grandTotal) : "—"}</b>\n\n`;
 
   text += `💳 <b>Purchase Status:</b> ⏳ Pending purchase\n`;
-  text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n\n`;
+  text += `💳 <b>Payment Status:</b> ⏳ Pending Finance\n`;
+  const requestedMethod = data.requestedPaymentMethod === "CASH"
+    ? "💵 Cash"
+    : data.requestedPaymentMethod === "CHECK"
+      ? "📝 Check"
+      : data.requestedPaymentMethod === "CARD"
+        ? "💳 Credit (Loan)"
+        : "Not selected";
+  text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <i>Pending</i>\n`;
   text += `• Project Manager: <i>Pending</i>`;
@@ -323,9 +324,17 @@ export function formatMrDetails(mr: MRFull, hidePrices: boolean = false): string
   const paid = activePr && (activePr as any).paymentStatus === "PAID";
   const activePaymentMethod = (activePr as any)?.paymentMethod;
   const payMethod = activePaymentMethod === "CASH" ? "💵 Cash" : activePaymentMethod === "CHECK" ? "📝 Check" : "💳 Credit (Loan)";
+  const requestedMethod = (activePr as any)?.requestedPaymentMethod === "CASH"
+    ? "💵 Cash"
+    : (activePr as any)?.requestedPaymentMethod === "CHECK"
+      ? "📝 Check"
+      : (activePr as any)?.requestedPaymentMethod === "CARD"
+        ? "💳 Credit (Loan)"
+        : "Not selected";
   const purchaseStatus = activePr ? statusLabel(activePr.status) : "⏳ Pending purchase";
   text += `💳 <b>Purchase Status:</b> ${esc(purchaseStatus)}\n`;
-  text += `💳 <b>Payment Status:</b> ${paid ? `✅ <b>Paid</b> (${payMethod})` : "⏳ Pending Finance"}\n\n`;
+  text += `💳 <b>Payment Status:</b> ${paid ? `✅ <b>Paid</b> (${payMethod})` : "⏳ Pending Finance"}\n`;
+  text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>${esc(projectCoordinator)}</b>\n`;
   text += `• Project Manager: <b>${esc(activePr?.approvedBy?.fullName || "Pending")}</b>`;
@@ -442,8 +451,8 @@ export function formatPrDetails(pr: any): string {
   text += `👉 VAT Amount:     <b>ETB ${formatMoney(safeNumber(pr.vatAmount))}</b>\n`;
   text += `👉 Total with VAT: <b>ETB ${formatMoney(safeNumber(pr.grandTotal))}</b>\n\n`;
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
-  text += `💳 <b>Requested Payment Method:</b> ${requestedMethod}\n`;
-  text += `💳 <b>Payment Status:</b> ${isPaid ? `✅ Paid (${payMethod}${pr.paymentReference ? ` - Ref: ${esc(pr.paymentReference)}` : ""})` : "⏳ Pending Finance"}\n\n`;
+  text += `💳 <b>Payment Status:</b> ${isPaid ? `✅ Paid (${payMethod}${pr.paymentReference ? ` - Ref: ${esc(pr.paymentReference)}` : ""})` : "⏳ Pending Finance"}\n`;
+  text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>—</b>\n`;
   text += `• Project Manager: <b>${esc(pr.approvedBy?.fullName || "Pending")}</b>`;
