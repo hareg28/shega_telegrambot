@@ -316,16 +316,16 @@ function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | 
   text += `👉 Total with VAT: <b>ETB ${formatMoney(decimalToNumber(pr.grandTotal))}</b>\n\n`;
   const paid = pr.paymentStatus === "PAID";
   const method = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit (Loan)";
-  const requestedMethod = pr.requestedPaymentMethod === "CASH"
+  const selectedMethod = pr.requestedPaymentMethod ?? pr.paymentMethod;
+  const requestedMethod = selectedMethod === "CASH"
     ? "💵 Cash"
-    : pr.requestedPaymentMethod === "CHECK"
+    : selectedMethod === "CHECK"
       ? "📝 Check"
-      : pr.requestedPaymentMethod === "CARD"
+      : selectedMethod === "CARD"
         ? "💳 Credit (Loan)"
         : "Not selected";
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
-  text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n`;
-  text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
+  text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"} · <b>Payment Method:</b> ${requestedMethod}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>${esc(coordinatorName ?? "Pending")}</b>\n`;
   text += `• Project Manager: <b>${esc(managerName ?? "Pending")}</b>`;
