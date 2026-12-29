@@ -283,9 +283,9 @@ export function mrActionKeyboard(mrId: string, readOnly = false, status?: string
       .text("📊 Excel", `export_excel:${mrId}`);
     if (status === "RETURNED_FOR_EDIT") kb.row().text("✏️ Edit Returned Request", `mr_edit_returned:${mrId}`);
     if (status === "PENDING_APPROVAL") {
-      kb.row()
-        .text("✏️ Edit Request", `mr_edit_returned:${mrId}`)
-        .text("🗑 Delete", `mr_delete:${mrId}`);
+      kb.row().text("✏️ Edit Request", `mr_edit_returned:${mrId}`).text("🗑 Delete", `mr_delete:${mrId}`);
+    } else if (status === "REJECTED") {
+      kb.row().text("🗑 Delete", `mr_delete:${mrId}`);
     }
   }
   return kb;
@@ -302,6 +302,8 @@ export function adminMrActionKeyboard(mrId: string, status: string): InlineKeybo
     kb.text("🔄 Reopen / Review MR", `mr_reopen:${mrId}`).row();
   } else if (status === "APPROVED_FOR_PURCHASING") {
     kb.text("↩️ Return for Edit", `mr_return_edit:${mrId}`).row()
+      .text("🗑 Delete MR", `mr_delete_admin:${mrId}`)
+      .row()
       .text("🚫 Void Request", `mr_void:${mrId}`).row();
   }
 

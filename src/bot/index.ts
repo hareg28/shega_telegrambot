@@ -8,6 +8,8 @@ import {
   handleMyRequestsFilterCallback,
   handleDeleteMaterialRequestCallback,
   handleDeleteMaterialRequestConfirm,
+  handleAdminDeleteMaterialRequestCallback,
+  handleAdminDeleteMaterialRequestConfirm,
 } from "./handlers/my-requests";
 import {
   handleViewAllRequests,
@@ -422,6 +424,14 @@ export function createBot(): Bot {
     }
     if (data.startsWith("mr_delete_confirm:")) {
       await handleDeleteMaterialRequestConfirm(ctx, data.replace("mr_delete_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("mr_delete_admin_confirm:")) {
+      await handleAdminDeleteMaterialRequestConfirm(ctx, data.replace("mr_delete_admin_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("mr_delete_admin:")) {
+      await handleAdminDeleteMaterialRequestCallback(ctx, data.replace("mr_delete_admin:", ""));
       return;
     }
     if (data.startsWith("mr_delete:")) {
