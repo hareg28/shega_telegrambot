@@ -22,9 +22,7 @@ export function mainMenuKeyboard(user: User): Keyboard {
     kb.text(MENU_LABELS.APPROVED_MRS).text(MENU_LABELS.PENDING_PRS).row();
     kb.text(MENU_LABELS.ALL_PURCHASE_REQUESTS).row();
     kb.text(MENU_LABELS.PETTY_CASH_ORDERS).row();
-    kb.text(MENU_LABELS.REMAINING_MATERIALS).row();
-    kb.text(MENU_LABELS.PURCHASE_HISTORY).text(MENU_LABELS.STATUS);
-    kb.row().text(MENU_LABELS.SUPPLIER_MASTER);
+    kb.text(MENU_LABELS.SUPPLIER_MASTER);
   }
 
   if (role === "ADMINISTRATOR") {
