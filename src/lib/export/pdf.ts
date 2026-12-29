@@ -89,7 +89,7 @@ function paymentItemRows(pr: any): Cell[][] {
   const totalWithholding = paymentWithholding(pr);
   const subtotal = decimalToNumber(pr.subtotal);
   let allocated = 0;
-  return items.map((item: any, index: number): Cell[] => {
+  const rows = items.map((item: any, index: number): Cell[] => {
     const beforeVat = roundMoney(decimalToNumber(item.amount) - decimalToNumber(item.vatAmount));
     const itemWithholding = index === items.length - 1
       ? roundMoney(totalWithholding - allocated)
@@ -107,6 +107,18 @@ function paymentItemRows(pr: any): Cell[][] {
       { text: formatMoney(roundMoney(decimalToNumber(item.amount) - itemWithholding)), align: "right" },
     ];
   });
+  rows.push([
+    { text: "", bold: true, fill: NAVY, color: "#FFFFFF" },
+    { text: "TOTAL", bold: true, fill: NAVY, color: "#FFFFFF" },
+    { text: "", bold: true, fill: NAVY, color: "#FFFFFF" },
+    { text: "", bold: true, fill: NAVY, color: "#FFFFFF" },
+    { text: "", bold: true, fill: NAVY, color: "#FFFFFF" },
+    { text: formatMoney(pr.grandTotal), bold: true, fill: NAVY, color: "#FFFFFF", align: "right" },
+    { text: formatMoney(pr.subtotal), bold: true, fill: NAVY, color: "#FFFFFF", align: "right" },
+    { text: formatMoney(totalWithholding), bold: true, fill: NAVY, color: "#FFFFFF", align: "right" },
+    { text: formatMoney(roundMoney(decimalToNumber(pr.grandTotal) - totalWithholding)), bold: true, fill: NAVY, color: "#FFFFFF", align: "right" },
+  ]);
+  return rows;
 }
 
 function numberToWords(value: number): string {
