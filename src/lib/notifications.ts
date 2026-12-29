@@ -328,7 +328,8 @@ function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | 
   text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n`;
   text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
   if (paid) {
-    text += `💰 <b>Withholding (3% before VAT):</b> ETB ${formatMoney(decimalToNumber(pr.withholdingAmount))}\n`;
+    const withholdingRateLabel = selectedMethod === "CASH" && decimalToNumber(pr.subtotal) < 20_000 ? "0%" : "3%";
+    text += `💰 <b>Withholding (${withholdingRateLabel} before VAT):</b> ETB ${formatMoney(decimalToNumber(pr.withholdingAmount))}\n`;
     text += `💰 <b>Net Payment:</b> ETB ${formatMoney(decimalToNumber(pr.netPaymentAmount))}\n\n`;
   }
   if (pr.paymentOrderNumber) text += `📄 <b>Payment Order No.:</b> ${esc(pr.paymentOrderNumber)}\n\n`;

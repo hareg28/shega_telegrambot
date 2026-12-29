@@ -5,6 +5,8 @@ import {
   type PurchaseDraftItem,
   calculateTotals,
   generatePrNumber,
+  roundMoney,
+  WITHHOLDING_RATE,
 } from "@/lib/calculations";
 import {
   notifyPurchaseSubmitted,
@@ -701,7 +703,7 @@ export async function payPurchaseRequestWithPettyCash(prId: string, actorId: str
   const result = await prisma.$transaction(async (tx) => {
     const pr = await tx.purchaseRequest.findUnique({
       where: { id: prId },
-      select: { id: true, purchaserId: true, materialRequestId: true, status: true, paymentStatus: true, requestedPaymentMethod: true, grandTotal: true },
+      select: { id: true, purchaserId: true, materialRequestId: true, status: true, paymentStatus: true, requestedPaymentMethod: true, subtotal: true, grandTotal: true },
     });
     if (!pr) throw new Error("NOT_FOUND");
     if (pr.purchaserId !== actorId && !isAdmin) throw new Error("NOT_OWNER");
@@ -709,6 +711,9 @@ export async function payPurchaseRequestWithPettyCash(prId: string, actorId: str
     if (pr.requestedPaymentMethod && pr.requestedPaymentMethod !== "CASH") throw new Error("PETTY_CASH_NOT_REQUESTED");
 
     const amount = Number(pr.grandTotal);
+    const beforeVat = Number(pr.subtotal);
+    const withholdingAmount = beforeVat >= 20_000 ? roundMoney(beforeVat * WITHHOLDING_RATE) : 0;
+    const netPaymentAmount = roundMoney(amount - withholdingAmount);
     const orderOwnerId = pr.purchaserId;
     const latestOrder = await tx.pettyCashOrder.findFirst({
       where: { purchaserId: orderOwnerId },
@@ -749,13 +754,15 @@ export async function payPurchaseRequestWithPettyCash(prId: string, actorId: str
         paidById: actorId,
         paymentReference: order.poiNumber,
         pettyCashOrderId: order.id,
+        withholdingAmount,
+        netPaymentAmount,
       },
     });
     const updatedOrder = await tx.pettyCashOrder.update({
       where: { id: order.id },
       data: { total: newTotal, status: newTotal >= pettyCashLimit ? "CAPPED" : "OPEN" },
     });
-    return { order: updatedOrder, amount, materialRequestId: pr.materialRequestId };
+    return { order: updatedOrder, amount, withholdingAmount, netPaymentAmount, materialRequestId: pr.materialRequestId };
   }, { timeout: 20000, isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   const purchase = await getPurchaseRequestById(prId);
@@ -771,7 +778,14 @@ export async function payPurchaseRequestWithPettyCash(prId: string, actorId: str
       }),
     ]);
   }
-  return { purchase, order: result.order, amount: result.amount, pettyCashLimit };
+  return {
+    purchase,
+    order: result.order,
+    amount: result.amount,
+    withholdingAmount: result.withholdingAmount,
+    netPaymentAmount: result.netPaymentAmount,
+    pettyCashLimit,
+  };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

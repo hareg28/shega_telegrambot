@@ -413,6 +413,7 @@ export function formatPrDetails(pr: any): string {
       : pr.requestedPaymentMethod === "CARD"
         ? "💳 Credit (Loan)"
         : "Not selected";
+  const selectedMethod = pr.requestedPaymentMethod ?? pr.paymentMethod;
   if (isPaid && pr.paidAt) {
     text += `📅 Paid Date: <b>${formatDate(pr.paidAt)}</b>\n`;
   }
@@ -454,7 +455,8 @@ export function formatPrDetails(pr: any): string {
   text += `💳 <b>Payment Status:</b> ${isPaid ? `✅ Paid (${payMethod}${pr.paymentReference ? ` - Ref: ${esc(pr.paymentReference)}` : ""})` : "⏳ Pending Finance"}\n`;
   text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
   if (isPaid) {
-    text += `💰 <b>Withholding (3% before VAT):</b> ETB ${formatMoney(safeNumber(pr.withholdingAmount))}\n`;
+    const withholdingRateLabel = selectedMethod === "CASH" && safeNumber(pr.subtotal) < 20_000 ? "0%" : "3%";
+    text += `💰 <b>Withholding (${withholdingRateLabel} before VAT):</b> ETB ${formatMoney(safeNumber(pr.withholdingAmount))}\n`;
     text += `💰 <b>Net Payment:</b> ETB ${formatMoney(safeNumber(pr.netPaymentAmount))}\n\n`;
   }
   if (pr.paymentOrderNumber) text += `📄 <b>Payment Order No.:</b> ${esc(pr.paymentOrderNumber)}\n\n`;

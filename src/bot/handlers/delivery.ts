@@ -57,7 +57,9 @@ export async function handleDeliveryPettyCashCallback(ctx: Context, prId: string
       `✅ <b>Paid from petty cash</b>\n` +
       `POI No.: <b>${result.order.poiNumber}</b>\n` +
       `PR No.: <b>${result.purchase?.prNumber ?? "—"}</b>\n` +
-      `Amount: <b>ETB ${formatMoney(result.amount)}</b>\n` +
+      `Total with VAT: <b>ETB ${formatMoney(result.amount)}</b>\n` +
+      `Withholding (${result.purchase?.subtotal && Number(result.purchase.subtotal) >= 20000 ? "3%" : "0%"} before VAT): <b>ETB ${formatMoney(result.withholdingAmount)}</b>\n` +
+      `Net Payment: <b>ETB ${formatMoney(result.netPaymentAmount)}</b>\n` +
       `POI Total: <b>ETB ${formatMoney(Number(result.order.total))} / ETB 50,000.00</b>\n` +
       `Remaining: <b>ETB ${formatMoney(Math.max(0, result.pettyCashLimit - Number(result.order.total)))}</b>`,
       { parse_mode: "HTML" }

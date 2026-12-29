@@ -49,19 +49,26 @@ function categoryLabel(method: "CASH" | "CHECK" | "CARD" | null) {
   return method === "CASH" ? "💵 Cash" : method === "CHECK" ? "📝 Check" : method === "CARD" ? "💳 Credit" : "⚠️ Method not selected";
 }
 
+function withholdingLabel(method: "CASH" | "CHECK" | "CARD") {
+  return method === "CASH"
+    ? "Withholding (3% at ≥ ETB 20,000 before VAT; otherwise 0%)"
+    : "Withholding (3% before VAT)";
+}
+
 function calculateWithholdingTotals(prs: Array<{
   subtotal: any;
   grandTotal: any;
   items?: Array<{ amount: any; vatAmount: any }>;
-}>) {
+}>, method?: "CASH" | "CHECK" | "CARD") {
   let grossAmount = 0;
   let withholdingAmount = 0;
   let netAmount = 0;
   for (const pr of prs) {
-    const itemWithholding = pr.items?.length
-      ? pr.items.reduce((itemSum, item) => itemSum + roundMoney((decimalToNumber(item.amount) - decimalToNumber(item.vatAmount)) * WITHHOLDING_RATE), 0)
-      : roundMoney(decimalToNumber(pr.subtotal) * WITHHOLDING_RATE);
-    const rowWithholding = roundMoney(itemWithholding);
+    const beforeVat = pr.items?.length
+      ? roundMoney(pr.items.reduce((sum, item) => sum + decimalToNumber(item.amount) - decimalToNumber(item.vatAmount), 0))
+      : roundMoney(decimalToNumber(pr.subtotal));
+    const withholdingRate = method === "CASH" && beforeVat < 20_000 ? 0 : WITHHOLDING_RATE;
+    const rowWithholding = roundMoney(beforeVat * withholdingRate);
     grossAmount += decimalToNumber(pr.grandTotal);
     withholdingAmount += rowWithholding;
     netAmount += roundMoney(decimalToNumber(pr.grandTotal) - rowWithholding);
@@ -194,14 +201,15 @@ export async function handleFinancePaymentCategoryCallback(ctx: Context, method:
   for (const [index, group] of groups.entries()) {
     const prs = await getBatchPaymentPrs(group.prIds);
     const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
-    const paymentTotals = calculateWithholdingTotals(prs);
+    const paymentTotals = calculateWithholdingTotals(prs, group.requestedMethod ?? undefined);
     const groupIsRequester = group.groupType === "requester" || group.requestedMethod === "CASH";
-    const prList = prs.map((pr) =>
-      `• <b>${esc(pr.prNumber)}</b> — ${esc(pr.materialRequest.projectName)} — ETB ${formatMoney(pr.grandTotal)}\n` +
-      (groupIsRequester ? `   Supplier: <b>${esc(pr.supplierName)}</b>\n` : "") +
-      `   Withholding: <b>ETB ${formatMoney(calculateWithholdingTotals([pr]).withholdingAmount)}</b> · ` +
-      `Net Payment: <b>ETB ${formatMoney(calculateWithholdingTotals([pr]).netAmount)}</b>`
-    ).join("\n");
+    const prList = prs.map((pr) => {
+      const prTotals = calculateWithholdingTotals([pr], group.requestedMethod ?? undefined);
+      return `• <b>${esc(pr.prNumber)}</b> — ${esc(pr.materialRequest.projectName)} — ETB ${formatMoney(pr.grandTotal)}\n` +
+        (groupIsRequester ? `   Supplier: <b>${esc(pr.supplierName)}</b>\n` : "") +
+        `   Withholding: <b>ETB ${formatMoney(prTotals.withholdingAmount)}</b> · ` +
+        `Net Payment: <b>ETB ${formatMoney(prTotals.netAmount)}</b>`;
+    }).join("\n");
     const keyboard = new InlineKeyboard()
       .text(`☑️ Select PRs · ETB ${formatMoney(total)}`, `finance_batch_group:${index}`)
       .row();
@@ -346,14 +354,14 @@ export async function handleFinanceBatchSupplierMethodCallback(
     _financeBatchMethod: method,
     paymentReference: undefined,
   };
-  const totals = calculateWithholdingTotals(prs);
+  const totals = calculateWithholdingTotals(prs, method);
   if (method === "CHECK") {
     await upsertDraft(telegramId, "awaiting_batch_check_reference", batchData, user.id, "finance");
     await ctx.answerCallbackQuery();
     await ctx.reply(
       `📝 <b>Check payment for ${prs.length} PRs</b>\n${partyLabel}: <b>${esc(group.supplierName)}</b>\n` +
       `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\nInvoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
-      `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\nNet Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n\n` +
+      `${withholdingLabel(method)}: <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\nNet Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n\n` +
       `Enter one shared check/bank reference. Payment will be recorded only after confirmation.`,
       { parse_mode: "HTML", reply_markup: cancelKeyboard() }
     );
@@ -366,7 +374,7 @@ export async function handleFinanceBatchSupplierMethodCallback(
     `${partyLabel}: <b>${esc(group.supplierName)}</b>\n` +
     `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Invoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
-    `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\n` +
+    `${withholdingLabel(method)}: <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\n` +
     `Net Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n` +
     `Method: <b>${method === "CASH" ? "Cash" : "Credit"}</b>\n\n` +
     `No PR will be marked Paid until you confirm below.`,
@@ -456,7 +464,7 @@ export async function handleFinanceBatchMethodCallback(ctx: Context, method: "CA
     await clearDraft(telegramId);
     return;
   }
-  const totals = calculateWithholdingTotals(prs);
+  const totals = calculateWithholdingTotals(prs, method);
   await updateDraftData(telegramId, { _financeBatchMethod: method, paymentReference: undefined } as any);
   const partyLabel = data._financeBatchGroupType === "requester" || method === "CASH" ? "Requester" : "Supplier";
   if (method === "CHECK") {
@@ -465,7 +473,7 @@ export async function handleFinanceBatchMethodCallback(ctx: Context, method: "CA
     await ctx.reply(
       `📝 <b>Check payment for ${prs.length} PRs</b>\n${partyLabel}: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
       `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\nInvoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
-      `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\nNet Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n\n` +
+      `${withholdingLabel(method)}: <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\nNet Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n\n` +
       `Enter the shared check/bank reference, or /skip if none.`,
       { parse_mode: "HTML", reply_markup: cancelKeyboard() }
     );
@@ -478,7 +486,7 @@ export async function handleFinanceBatchMethodCallback(ctx: Context, method: "CA
     `${partyLabel}: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
     `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Invoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
-    `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\n` +
+    `${withholdingLabel(method)}: <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\n` +
     `Net Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n` +
     `Method: <b>${method === "CASH" ? "Cash" : "Credit"}</b>\n\n` +
     `Confirm that this total was paid in one transaction.`,
@@ -519,7 +527,7 @@ export async function handleFinanceConfirmBatchPayment(ctx: Context, method: "CA
       select: { id: true, grandTotal: true, subtotal: true, items: { select: { amount: true, vatAmount: true } } },
     });
     if (eligible.length === 0) return null;
-    const totals = calculateWithholdingTotals(eligible);
+    const totals = calculateWithholdingTotals(eligible, method);
     const order = await createPaymentOrder(tx, {
       method,
       supplierName: String(data._financeBatchSupplierName ?? "Unknown supplier"),
@@ -531,7 +539,7 @@ export async function handleFinanceConfirmBatchPayment(ctx: Context, method: "CA
     });
     const updatedIds: string[] = [];
     for (const pr of eligible) {
-      const withholdingAmount = calculateWithholdingTotals([pr]).withholdingAmount;
+      const withholdingAmount = calculateWithholdingTotals([pr], method).withholdingAmount;
       const netPaymentAmount = roundMoney(decimalToNumber(pr.grandTotal) - withholdingAmount);
       const updateResult = await tx.purchaseRequest.updateMany({
         where: { id: pr.id, paymentStatus: "UNPAID" },
@@ -572,7 +580,7 @@ export async function handleFinanceConfirmBatchPayment(ctx: Context, method: "CA
     `✅ <b>Batch payment recorded</b>\n${partyLabel}: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
     `PRs: ${updatedPrs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Paid: <b>${updatedPrs.length}</b> · Invoice Total: <b>ETB ${formatMoney(total)}</b>\n` +
-    `Withholding (3% before VAT): <b>ETB ${formatMoney(paymentOrder?.withholdingAmount ?? 0)}</b>\n` +
+    `${withholdingLabel(method)}: <b>ETB ${formatMoney(paymentOrder?.withholdingAmount ?? 0)}</b>\n` +
     `Net Payment: <b>ETB ${formatMoney(paymentOrder?.netAmount ?? 0)}</b>\n` +
     `Method: <b>${methodText}</b>\nPO No.: <b>${esc(orderNumber)}</b>${paymentReference ? `\nReference: <b>${esc(paymentReference)}</b>` : ""}`,
     {
@@ -748,7 +756,7 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
   }
 
   const total = decimalToNumber(pr.grandTotal);
-  const totals = calculateWithholdingTotals([pr]);
+  const totals = calculateWithholdingTotals([pr], method);
   if (method === "CHECK") {
     await upsertDraft(
       BigInt(from.id),
@@ -768,7 +776,7 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
       `📁 Project: <b>${esc(pr.materialRequest?.projectName || "—")}</b>\n` +
       `🎯 Supplier: <b>${esc(pr.supplierName)}</b>\n` +
       `Invoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
-      `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\n` +
+      `${withholdingLabel(method)}: <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\n` +
       `Net Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n\n` +
       `Please enter the <b>Check Number</b> or <b>Bank Reference Number</b>:\n` +
       `<i>(or type /skip if there is no reference)</i>`,
@@ -825,7 +833,7 @@ export async function handleFinanceConfirmPayment(
   }
 
   const total = decimalToNumber(pr.grandTotal);
-  const totals = calculateWithholdingTotals([pr]);
+  const totals = calculateWithholdingTotals([pr], method);
   let paymentReference = reference?.trim() || undefined;
   if (method === "CHECK" && !paymentReference) {
     const draft = await getDraft(BigInt(from.id));
@@ -885,7 +893,7 @@ export async function handleFinanceConfirmPayment(
     `✅ <b>Payment Recorded Successfully!</b>\n\n` +
     `PR No.: <b>${esc(pr.prNumber)}</b>\n` +
     `Invoice Total: <b>ETB ${formatMoney(total)}</b>\n` +
-    `Withholding (3% before VAT): <b>ETB ${formatMoney(paymentOrder.withholdingAmount)}</b>\n` +
+    `${withholdingLabel(method)}: <b>ETB ${formatMoney(paymentOrder.withholdingAmount)}</b>\n` +
     `Net Payment: <b>ETB ${formatMoney(paymentOrder.netAmount)}</b>\n` +
     `Method: <b>${methodText}</b>${refText}\n` +
     `Payment Order: <b>${esc(paymentOrder.orderNumber)}</b>\n` +
@@ -947,7 +955,7 @@ export async function handleFinanceDraftMessage(ctx: Context, text: string) {
       draft.userId ?? undefined,
       "finance"
     );
-    const totals = calculateWithholdingTotals(selectedPrs);
+    const totals = calculateWithholdingTotals(selectedPrs, "CHECK");
     await ctx.reply(
       `📝 <b>Confirm one check payment</b>\nSupplier: <b>${esc((draftData as any)._financeBatchSupplierName)}</b>\n` +
       `PRs: ${selectedPrs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
@@ -988,7 +996,7 @@ export async function handleFinanceDraftMessage(ctx: Context, text: string) {
     await ctx.reply("❌ Purchase request not found. Please reopen Pending Payments.");
     return;
   }
-  const totals = calculateWithholdingTotals([pr]);
+  const totals = calculateWithholdingTotals([pr], "CHECK");
   const referenceText = paymentReference ? `\nReference: <b>${esc(paymentReference)}</b>` : "\nReference: <i>Not provided</i>";
   await ctx.reply(
     `📝 <b>Confirm Check Payment</b>\n\n` +
