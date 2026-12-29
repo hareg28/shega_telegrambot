@@ -75,10 +75,10 @@ function paymentItemHeader(): Cell[] {
     { text: "Qty", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
     { text: "Price", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
     { text: "Unit", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-    { text: "Total amount", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Grand Total", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
     { text: "Before VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
     { text: "Withhold", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-    { text: "Net pay", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+    { text: "Net Payment", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
   ];
 }
 
@@ -107,17 +107,6 @@ function paymentItemRows(pr: any): Cell[][] {
       { text: formatMoney(roundMoney(decimalToNumber(item.amount) - itemWithholding)), align: "right" },
     ];
   });
-  rows.push([
-    { text: "", bold: true, fill: NAVY, color: "#FFFFFF" },
-    { text: "TOTAL", bold: true, fill: NAVY, color: "#FFFFFF" },
-    { text: "", bold: true, fill: NAVY, color: "#FFFFFF" },
-    { text: "", bold: true, fill: NAVY, color: "#FFFFFF" },
-    { text: "", bold: true, fill: NAVY, color: "#FFFFFF" },
-    { text: formatMoney(pr.grandTotal), bold: true, fill: NAVY, color: "#FFFFFF", align: "right" },
-    { text: formatMoney(pr.subtotal), bold: true, fill: NAVY, color: "#FFFFFF", align: "right" },
-    { text: formatMoney(totalWithholding), bold: true, fill: NAVY, color: "#FFFFFF", align: "right" },
-    { text: formatMoney(roundMoney(decimalToNumber(pr.grandTotal) - totalWithholding)), bold: true, fill: NAVY, color: "#FFFFFF", align: "right" },
-  ]);
   return rows;
 }
 
