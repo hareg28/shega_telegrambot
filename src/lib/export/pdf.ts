@@ -444,9 +444,22 @@ export async function generatePaymentOrderReceiptPdf(order: any, prs: any[]): Pr
     y = sectionTitle(doc, "PURCHASED MATERIALS BY PR", y + 13);
     for (const pr of prs) {
       y = sectionTitle(doc, `PR ${asText(pr.prNumber)}  |  MR ${asText(pr.materialRequest?.mrNumber)}  |  ${asText(pr.materialRequest?.projectName)}`, y + 8);
+      const prWithholding = paymentWithholding(pr);
+      const prNet = roundMoney(decimalToNumber(pr.grandTotal) - prWithholding);
       y = drawTable(doc, [
         paymentItemHeader(),
         ...paymentItemRows(pr),
+        [
+          { text: "", fill: LABEL_FILL },
+          { text: "TOTAL", bold: true, fill: LABEL_FILL, color: NAVY },
+          { text: "", fill: LABEL_FILL },
+          { text: "", fill: LABEL_FILL },
+          { text: "", fill: LABEL_FILL },
+          { text: formatMoney(pr.grandTotal), bold: true, fill: LABEL_FILL, color: NAVY, align: "right" },
+          { text: formatMoney(pr.subtotal), bold: true, fill: LABEL_FILL, color: NAVY, align: "right" },
+          { text: formatMoney(prWithholding), bold: true, fill: LABEL_FILL, color: NAVY, align: "right" },
+          { text: formatMoney(prNet), bold: true, fill: LABEL_FILL, color: NAVY, align: "right" },
+        ],
       ], PAYMENT_ITEM_WIDTHS, y, paymentItemHeader());
       y += 8;
     }
