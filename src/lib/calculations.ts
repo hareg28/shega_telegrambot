@@ -1,5 +1,7 @@
 import { Decimal } from "@prisma/client/runtime/library";
 
+export const WITHHOLDING_RATE = 0.03;
+
 export interface MaterialDraftItem {
   itemName: string;
   quantity: number;

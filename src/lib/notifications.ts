@@ -327,6 +327,10 @@ function formatPurchaseSummaryHtml(mr: any, pr: any, coordinatorName?: string | 
   text += `💳 <b>Purchase Status:</b> ${esc(statusLabel(pr.status))}\n`;
   text += `💳 <b>Payment Status:</b> ${paid ? `✅ Paid (${method})` : "⏳ Pending Finance"}\n`;
   text += `💳 <b>Payment Method:</b> ${requestedMethod}\n\n`;
+  if (paid) {
+    text += `💰 <b>Withholding (3% before VAT):</b> ETB ${formatMoney(decimalToNumber(pr.withholdingAmount))}\n`;
+    text += `💰 <b>Net Payment:</b> ETB ${formatMoney(decimalToNumber(pr.netPaymentAmount))}\n\n`;
+  }
   if (pr.paymentOrderNumber) text += `📄 <b>Payment Order No.:</b> ${esc(pr.paymentOrderNumber)}\n\n`;
   text += `✅ <b>Approvals:</b>\n`;
   text += `• Project Coordinator: <b>${esc(coordinatorName ?? "Pending")}</b>\n`;

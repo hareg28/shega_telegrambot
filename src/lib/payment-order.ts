@@ -12,6 +12,8 @@ export async function createPaymentOrder(
     method: PaymentMethod;
     supplierName: string;
     total: number;
+    withholdingAmount: number;
+    netAmount: number;
     paymentReference?: string | null;
     createdById: string;
   }
@@ -32,6 +34,8 @@ export async function createPaymentOrder(
       method: input.method,
       supplierName: input.supplierName,
       total: input.total,
+      withholdingAmount: input.withholdingAmount,
+      netAmount: input.netAmount,
       paymentReference: input.paymentReference || null,
       createdById: input.createdById,
     },

@@ -12,6 +12,8 @@ import {
   decimalToNumber,
   statusLabel,
   getRequesterDisplayName,
+  roundMoney,
+  WITHHOLDING_RATE,
 } from "@/lib/calculations";
 import { getCompanyName } from "@/lib/config";
 
@@ -47,6 +49,17 @@ const ROW_FILL = "#F5F7F9";
 
 function asText(value: unknown): string {
   return value === null || value === undefined || value === "" ? "N/A" : String(value);
+}
+
+function paymentWithholding(pr: any): number {
+  if (pr.withholdingAmount !== undefined && pr.withholdingAmount !== null) {
+    return roundMoney(decimalToNumber(pr.withholdingAmount));
+  }
+  if (pr.items?.length) {
+    return roundMoney(pr.items.reduce((sum: number, item: any) =>
+      sum + roundMoney((decimalToNumber(item.amount) - decimalToNumber(item.vatAmount)) * WITHHOLDING_RATE), 0));
+  }
+  return roundMoney(decimalToNumber(pr.subtotal) * WITHHOLDING_RATE);
 }
 
 function numberToWords(value: number): string {
@@ -338,9 +351,11 @@ export async function generatePaymentReceiptPdf(pr: any): Promise<Buffer> {
     const itemHeader: Cell[] = [
       { text: "No.", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
       { text: "Description", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-      { text: "Qty", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-      { text: "Unit", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-      { text: "Amount (ETB)", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Before VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "With VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Withhold", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      { text: "Net Pay", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
     ];
     y = drawTable(doc, [
       itemHeader,
@@ -354,9 +369,13 @@ export async function generatePaymentReceiptPdf(pr: any): Promise<Buffer> {
     ], [30, 255, 55, 65, 122], y, itemHeader);
 
     y = sectionTitle(doc, "PAYMENT SUMMARY", y + 13);
+    const withholding = paymentWithholding(pr);
+    const netPayment = roundMoney(decimalToNumber(pr.grandTotal) - withholding);
     drawTable(doc, [
       [label("Subtotal"), { text: `ETB ${formatMoney(pr.subtotal)}`, align: "right" }],
       [label("VAT"), { text: `ETB ${formatMoney(pr.vatAmount)}`, align: "right" }],
+      [label("Withholding (3% before VAT)"), { text: `ETB ${formatMoney(withholding)}`, align: "right" }],
+      [label("Net Payment"), { text: `ETB ${formatMoney(netPayment)}`, align: "right" }],
       [{ text: "TOTAL PAID", bold: true, fill: NAVY, color: "#FFFFFF" }, { text: `ETB ${formatMoney(pr.grandTotal)}`, bold: true, fill: NAVY, color: "#FFFFFF", align: "right" }],
     ], [190, 337], y + 4);
     drawHeaderAndFooter(doc);
@@ -401,25 +420,35 @@ export async function generatePaymentOrderReceiptPdf(order: any, prs: any[]): Pr
       y = sectionTitle(doc, `PR ${asText(pr.prNumber)}  |  MR ${asText(pr.materialRequest?.mrNumber)}  |  ${asText(pr.materialRequest?.projectName)}`, y + 8);
       y = drawTable(doc, [
         itemHeader,
-        ...(pr.items ?? []).map((item: any, index: number): Cell[] => [
-          { text: String(index + 1), align: "center" },
-          { text: asText(item.itemName) },
-          { text: String(decimalToNumber(item.quantity)), align: "right" },
-          { text: asText(item.unit), align: "center" },
-          { text: formatMoney(item.amount), align: "right" },
-        ]),
-      ], [30, 255, 55, 65, 122], y, itemHeader);
+        ...(pr.items ?? []).map((item: any, index: number): Cell[] => {
+          const beforeVat = roundMoney(decimalToNumber(item.amount) - decimalToNumber(item.vatAmount));
+          const itemWithholding = paymentWithholding(pr) > 0 ? roundMoney(beforeVat * WITHHOLDING_RATE) : 0;
+          return [
+            { text: String(index + 1), align: "center" },
+            { text: asText(item.itemName) },
+            { text: formatMoney(beforeVat), align: "right" },
+            { text: formatMoney(item.vatAmount), align: "right" },
+            { text: formatMoney(item.amount), align: "right" },
+            { text: formatMoney(itemWithholding), align: "right" },
+            { text: formatMoney(roundMoney(decimalToNumber(item.amount) - itemWithholding)), align: "right" },
+          ];
+        }),
+      ], [22, 145, 72, 45, 65, 65, 60, 53], y, itemHeader);
       y += 8;
     }
 
     const subtotal = prs.reduce((sum, pr) => sum + decimalToNumber(pr.subtotal), 0);
     const vatAmount = prs.reduce((sum, pr) => sum + decimalToNumber(pr.vatAmount), 0);
     const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
+    const withholding = prs.reduce((sum, pr) => sum + paymentWithholding(pr), 0);
+    const net = roundMoney(total - withholding);
     y = sectionTitle(doc, "PAYMENT SUMMARY", y + 8);
     drawTable(doc, [
       [label("Total Before VAT"), { text: `ETB ${formatMoney(subtotal)}`, align: "right" }],
       [label("VAT"), { text: `ETB ${formatMoney(vatAmount)}`, align: "right" }],
-      [{ text: "TOTAL PAID", bold: true, fill: NAVY, color: "#FFFFFF" }, { text: `ETB ${formatMoney(total)}`, bold: true, fill: NAVY, color: "#FFFFFF", align: "right" }],
+      [label("Total with VAT"), { text: `ETB ${formatMoney(total)}`, align: "right" }],
+      [label("Withholding (3% before VAT)"), { text: `ETB ${formatMoney(withholding)}`, align: "right" }],
+      [{ text: "NET PAYMENT", bold: true, fill: NAVY, color: "#FFFFFF" }, { text: `ETB ${formatMoney(net)}`, bold: true, fill: NAVY, color: "#FFFFFF", align: "right" }],
     ], [190, 337], y + 4);
     drawHeaderAndFooter(doc);
     doc.end();

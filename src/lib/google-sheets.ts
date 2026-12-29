@@ -7,7 +7,7 @@ import type {
   Supplier,
   User,
 } from "@prisma/client";
-import { decimalToNumber, formatDate, getRequesterDisplayName } from "./calculations";
+import { decimalToNumber, formatDate, formatMoney, getRequesterDisplayName } from "./calculations";
 
 const SCOPES = ["https://www.googleapis.com/auth/spreadsheets"];
 
@@ -135,6 +135,8 @@ const PR_HEADERS = [
   "Petty Cash POI",    // U
   "Requested Payment Method", // V
   "Payment Order No.", // W
+  "Withholding (3%) (ETB)", // X
+  "Net Payment (ETB)", // Y
 ];
 
 const SUPPLIER_SHEET = "Supplier Information";
@@ -784,6 +786,8 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
         pr.pettyCashOrder?.poiNumber ?? "",             // U — Petty Cash POI
         formatPaymentMethod(pr.requestedPaymentMethod),  // V — Requested Payment Method
         pr.paymentOrderNumber ?? "",                   // W — Payment Order No.
+        pr.paymentStatus === "PAID" ? formatMoney(Number(pr.withholdingAmount)) : "", // X — Withholding
+        pr.paymentStatus === "PAID" ? formatMoney(Number(pr.netPaymentAmount)) : "", // Y — Net Payment
       ]);
     }
   }
@@ -791,7 +795,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   try {
     await sheets.spreadsheets.values.clear({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:W`,
+      range: `${PR_SHEET}!A2:Y`,
     });
   } catch (err) {
     console.error("Error clearing PR sheet:", err);
@@ -800,7 +804,7 @@ export async function syncAllPrRowsInOrder(): Promise<number> {
   if (prRows.length > 0) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: sheetId,
-      range: `${PR_SHEET}!A2:W${prRows.length + 1}`,
+      range: `${PR_SHEET}!A2:Y${prRows.length + 1}`,
       valueInputOption: "USER_ENTERED",
       requestBody: { values: prRows },
     });
@@ -877,6 +881,8 @@ export async function upsertPurchaseRequestRows(
         pr.pettyCashOrder?.poiNumber ?? "",             // U — Petty Cash POI
         formatPaymentMethod(pr.requestedPaymentMethod),  // V — Requested Payment Method
         pr.paymentOrderNumber ?? "",                   // W — Payment Order No.
+        pr.paymentStatus === "PAID" ? formatMoney(Number(pr.withholdingAmount)) : "", // X — Withholding
+        pr.paymentStatus === "PAID" ? formatMoney(Number(pr.netPaymentAmount)) : "", // Y — Net Payment
       ]);
     }
 
