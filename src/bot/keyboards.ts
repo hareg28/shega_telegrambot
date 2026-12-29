@@ -358,9 +358,8 @@ export function prActionKeyboard(
         .row();
     }
     if (options.canEdit) {
-      kb.text("✏️ Edit PR", `pr_owner_edit:${prId}`)
-        .text("🗑 Delete PR", `pr_owner_delete:${prId}`)
-        .row();
+      kb.text("✏️ Edit PR", `pr_owner_edit:${prId}`).row()
+        .text("🗑 Delete PR", `pr_owner_delete:${prId}`).row();
     }
   } else if (status === "REJECTED") {
     if (options.canApprove) kb.text("🔄 Reopen / Review PR", `pr_reopen:${prId}`).row();
