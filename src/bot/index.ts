@@ -111,6 +111,7 @@ import {
   handlePurchaseHistoryFilter,
   handlePendingPurchaseRequests,
   handleAllPurchaseRequests,
+  handleAllPurchaseRequestsFilter,
   handlePrViewCallback,
   handleApprovedRequestsFilter,
 } from "./handlers/purchase-form";
@@ -350,6 +351,10 @@ export function createBot(): Bot {
     }
     if (data.startsWith("ph_filter:")) {
       await handlePurchaseHistoryFilter(ctx, data.replace("ph_filter:", ""));
+      return;
+    }
+    if (data.startsWith("pr_list_filter:")) {
+      await handleAllPurchaseRequestsFilter(ctx, data.replace("pr_list_filter:", ""));
       return;
     }
     if (data.startsWith("finance_history_method:")) {

@@ -158,6 +158,21 @@ export function purchaseHistoryFilterKeyboard(): InlineKeyboard {
     .text("📋 All", "ph_filter:all");
 }
 
+export function purchaseRequestFilterKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("All", "pr_list_filter:ALL")
+    .text("Pending", "pr_list_filter:PENDING_APPROVAL")
+    .row()
+    .text("Approved", "pr_list_filter:APPROVED")
+    .text("Ordered", "pr_list_filter:ORDERED")
+    .row()
+    .text("Delivered", "pr_list_filter:DELIVERED")
+    .text("Completed", "pr_list_filter:COMPLETED")
+    .row()
+    .text("Rejected", "pr_list_filter:REJECTED")
+    .text("Cancelled / Closed", "pr_list_filter:CANCELLED");
+}
+
 export function paymentHistoryMethodKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
     .text("💵 Cash", "finance_history_method:CASH")

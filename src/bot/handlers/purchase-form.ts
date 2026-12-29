@@ -47,6 +47,7 @@ import {
   purchaseItemsMenuKeyboard,
   purchaseReviewKeyboard,
   purchaseHistoryFilterKeyboard,
+  purchaseRequestFilterKeyboard,
   approvedRequestsFilterKeyboard,
   mainMenuKeyboard,
   editQtyKeyboard,
@@ -1797,18 +1798,58 @@ export async function handleAllPurchaseRequests(ctx: Context) {
     return;
   }
 
-  const prs = await getPurchaseRequestsByPurchaser(user.id, 50, {
-    status: ["PENDING_APPROVAL", "APPROVED", "REJECTED", "ORDERED", "DELIVERED", "COMPLETED", "CLOSED", "CANCELLED"],
-  });
-  if (prs.length === 0) {
-    await ctx.reply("📑 You have no purchase requests yet.", { reply_markup: mainMenuKeyboard(user) });
+  const where: any = { status: { not: "DRAFT" } };
+  if (user.role === "PURCHASER") where.purchaserId = user.id;
+  const grouped = await prisma.purchaseRequest.groupBy({ by: ["status"], where, _count: { _all: true } });
+  const counts = new Map(grouped.map((entry) => [entry.status, entry._count._all]));
+  const pending = counts.get("PENDING_APPROVAL") ?? 0;
+  const approved = counts.get("APPROVED") ?? 0;
+  const ordered = counts.get("ORDERED") ?? 0;
+  const delivered = counts.get("DELIVERED") ?? 0;
+  const completed = counts.get("COMPLETED") ?? 0;
+  const rejected = counts.get("REJECTED") ?? 0;
+  const cancelled = (counts.get("CANCELLED") ?? 0) + (counts.get("CLOSED") ?? 0);
+  const total = pending + approved + ordered + delivered + completed + rejected + cancelled;
+  await ctx.reply(
+    `📑 <b>Filter Purchase Requests</b>\n\n` +
+      `All: <b>${total}</b>\n` +
+      `Pending: <b>${pending}</b> | Approved: <b>${approved}</b>\n` +
+      `Ordered: <b>${ordered}</b> | Delivered: <b>${delivered}</b>\n` +
+      `Completed: <b>${completed}</b> | Rejected: <b>${rejected}</b>\n` +
+      `Cancelled / Closed: <b>${cancelled}</b>\n\nSelect a filter:`,
+    { parse_mode: "HTML", reply_markup: purchaseRequestFilterKeyboard() }
+  );
+}
+
+export async function handleAllPurchaseRequestsFilter(ctx: Context, filter: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "PURCHASER", "ADMINISTRATOR")) {
+    await ctx.answerCallbackQuery({ text: "You don't have purchaser access." }).catch(() => {});
     return;
   }
-
-  await ctx.reply(`📑 <b>All Purchase Requests</b> (${prs.length})`, { parse_mode: "HTML" });
+  const allStatuses = ["PENDING_APPROVAL", "APPROVED", "REJECTED", "ORDERED", "DELIVERED", "COMPLETED", "CLOSED", "CANCELLED"];
+  const statuses = filter === "ALL"
+    ? allStatuses
+    : filter === "CANCELLED"
+      ? ["CANCELLED", "CLOSED"]
+      : allStatuses.includes(filter) ? [filter] : [];
+  if (statuses.length === 0) {
+    await ctx.answerCallbackQuery({ text: "Invalid filter" }).catch(() => {});
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  const prs = await getPurchaseRequestsByPurchaser(user.id, 50, { status: statuses });
+  const label = filter === "ALL" ? "All" : filter === "CANCELLED" ? "Cancelled / Closed" : filter.replaceAll("_", " ");
+  if (prs.length === 0) {
+    await ctx.reply(`No purchase requests found for ${label}.`, { reply_markup: purchaseRequestFilterKeyboard() });
+    return;
+  }
+  await ctx.reply(`📑 <b>Purchase Requests — ${label}</b> (${prs.length})`, { parse_mode: "HTML" });
   for (const pr of prs) {
-    await ctx.reply(formatPrDetails(pr), {
-      parse_mode: "HTML",
+    await ctx.reply(formatPrListItem(pr), {
+      parse_mode: "Markdown",
       reply_markup: prActionKeyboard(pr.id, pr.status, {
         canApprove: user.role === "ADMINISTRATOR",
         canEdit: pr.purchaserId === user.id,
@@ -1816,6 +1857,7 @@ export async function handleAllPurchaseRequests(ctx: Context) {
     });
   }
   if (prs.length === 50) await ctx.reply("Showing the latest 50 purchase requests.");
+  await ctx.reply("Filter by another status:", { reply_markup: purchaseRequestFilterKeyboard() });
 }
 
 export async function handlePrViewCallback(ctx: Context, prId: string) {
