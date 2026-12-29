@@ -448,6 +448,24 @@ export async function generatePaymentOrderReceiptPdf(order: any, prs: any[]): Pr
         paymentItemHeader(),
         ...paymentItemRows(pr),
       ], PAYMENT_ITEM_WIDTHS, y, paymentItemHeader());
+
+      const prWithholding = paymentWithholding(pr);
+      const prNet = roundMoney(decimalToNumber(pr.grandTotal) - prWithholding);
+      const summaryHeader: Cell[] = [
+        { text: "Before VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+        { text: "VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+        { text: "Total with VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+        { text: "Withholding", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+        { text: "Net Payment", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      ];
+      const summaryValues: Cell[] = [
+        { text: `ETB ${formatMoney(pr.subtotal)}`, align: "right" },
+        { text: `ETB ${formatMoney(pr.vatAmount)}`, align: "right" },
+        { text: `ETB ${formatMoney(pr.grandTotal)}`, align: "right" },
+        { text: `ETB ${formatMoney(prWithholding)}`, align: "right" },
+        { text: `ETB ${formatMoney(prNet)}`, bold: true, align: "right" },
+      ];
+      y = drawTable(doc, [summaryHeader, summaryValues], [109, 109, 109, 109, 109], y + 4, summaryHeader);
       y += 8;
     }
 
