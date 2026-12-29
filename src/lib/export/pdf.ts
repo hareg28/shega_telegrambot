@@ -97,7 +97,7 @@ function paymentItemRows(pr: any): Cell[][] {
     allocated += itemWithholding;
     return [
       { text: String(index + 1), align: "center" },
-      { text: asText(item.itemName) },
+      { text: asText(String(item.itemName ?? "").replace(/^\[[^\]]+\]\s*/, "")) },
       { text: String(decimalToNumber(item.quantity)), align: "right" },
       { text: formatMoney(item.unitPrice), align: "right" },
       { text: asText(item.unit), align: "center" },
