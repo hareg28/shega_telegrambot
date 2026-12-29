@@ -17,6 +17,7 @@ import {
   upsertPurchaseRequestRows,
   appendPriceHistoryRows,
   appendSupplierRow,
+  deletePurchaseRequestRows,
 } from "@/lib/google-sheets";
 import { logActivity } from "@/lib/activity-log";
 import { clearDraft } from "@/bot/drafts";
@@ -175,6 +176,57 @@ export async function getPurchaseRequestsByPurchaser(
     orderBy: { createdAt: "desc" },
     take: limit,
   });
+}
+
+/** Move an unapproved submitted PR back to draft editing for its purchaser. */
+export async function preparePendingPurchaseRequestForEdit(prId: string, purchaserId: string) {
+  const pr = await prisma.purchaseRequest.findUnique({ where: { id: prId } });
+  if (!pr || pr.purchaserId !== purchaserId || !["PENDING_APPROVAL", "REJECTED"].includes(pr.status) || pr.paymentStatus !== "UNPAID") {
+    throw new Error("PR_NOT_EDITABLE");
+  }
+  await deletePurchaseRequestRows(pr.prNumber);
+  const result = await prisma.purchaseRequest.updateMany({
+    where: { id: prId, purchaserId, status: { in: ["PENDING_APPROVAL", "REJECTED"] }, paymentStatus: "UNPAID" },
+    data: { status: "DRAFT" },
+  });
+  if (result.count !== 1) throw new Error("PR_NOT_EDITABLE");
+  return pr;
+}
+
+async function permanentlyDeletePurchaseRequest(pr: { id: string; prNumber: string; materialRequestId: string }, actorId: string) {
+  await deletePurchaseRequestRows(pr.prNumber);
+  await prisma.$transaction(async (tx) => {
+    const otherRequests = await tx.purchaseRequest.count({
+      where: { materialRequestId: pr.materialRequestId, id: { not: pr.id } },
+    });
+    await tx.purchaseRequestItem.deleteMany({ where: { purchaseId: pr.id } });
+    await tx.purchaseRequest.delete({ where: { id: pr.id } });
+    if (otherRequests === 0) {
+      await tx.materialRequest.updateMany({
+        where: { id: pr.materialRequestId, status: "WAITING_FINAL_APPROVAL" },
+        data: { status: "APPROVED_FOR_PURCHASING" },
+      });
+    }
+  });
+  await logActivity("PURCHASE_DELETED", "PurchaseRequest", pr.id, actorId, { prNumber: pr.prNumber });
+}
+
+/** The purchaser can delete their PR only while it is awaiting approval. */
+export async function deletePendingPurchaseRequest(prId: string, purchaserId: string) {
+  const pr = await prisma.purchaseRequest.findUnique({ where: { id: prId } });
+  if (!pr || pr.purchaserId !== purchaserId || !["PENDING_APPROVAL", "REJECTED"].includes(pr.status) || pr.paymentStatus !== "UNPAID") {
+    throw new Error("PR_NOT_DELETABLE");
+  }
+  await permanentlyDeletePurchaseRequest(pr, purchaserId);
+  return pr;
+}
+
+/** Delete an existing PR draft and restore MR purchasing state if it was the last PR. */
+export async function deletePurchaseRequestDraft(prId: string, purchaserId: string) {
+  const pr = await prisma.purchaseRequest.findUnique({ where: { id: prId } });
+  if (!pr || pr.purchaserId !== purchaserId || pr.status !== "DRAFT") throw new Error("PR_DRAFT_NOT_FOUND");
+  await permanentlyDeletePurchaseRequest(pr, purchaserId);
+  return pr;
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

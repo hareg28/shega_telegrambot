@@ -100,6 +100,9 @@ import {
   handleSupplierSearchAgainCallback,
   handlePurchaseCancelCallback,
   handleResumePrDraft,
+  handleEditPendingPurchaseRequest,
+  handleDeletePendingPurchaseRequest,
+  handleConfirmDeletePendingPurchaseRequest,
   handleResumeSavedPurchaseDraft,
   handleDeletePrDraft,
   handleDeleteSavedPurchaseDraft,
@@ -555,6 +558,23 @@ export function createBot(): Bot {
     }
     if (data === "purchase_cancel") {
       await handlePurchaseCancelCallback(ctx);
+      return;
+    }
+    if (data.startsWith("pr_owner_delete_confirm:")) {
+      await handleConfirmDeletePendingPurchaseRequest(ctx, data.replace("pr_owner_delete_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("pr_owner_delete:")) {
+      await handleDeletePendingPurchaseRequest(ctx, data.replace("pr_owner_delete:", ""));
+      return;
+    }
+    if (data === "pr_owner_delete_cancel") {
+      await ctx.answerCallbackQuery({ text: "Cancelled" });
+      await ctx.editMessageText("PR deletion cancelled.").catch(() => {});
+      return;
+    }
+    if (data.startsWith("pr_owner_edit:")) {
+      await handleEditPendingPurchaseRequest(ctx, data.replace("pr_owner_edit:", ""));
       return;
     }
     if (data.startsWith("resume_pr_draft:")) {

@@ -331,14 +331,25 @@ export function purchaseSupplierModeKeyboard(mrId: string): InlineKeyboard {
     .text("❌ Cancel", "purchase_cancel");
 }
 
-export function prActionKeyboard(prId: string, status: string): InlineKeyboard {
+export function prActionKeyboard(
+  prId: string,
+  status: string,
+  options: { canApprove?: boolean; canEdit?: boolean } = {},
+): InlineKeyboard {
   const kb = new InlineKeyboard();
   if (status === "PENDING_APPROVAL") {
-    kb.text("✅ Approve PR", `pr_approve:${prId}`)
-      .text("❌ Reject PR", `pr_reject:${prId}`)
-      .row();
+    if (options.canApprove) {
+      kb.text("✅ Approve PR", `pr_approve:${prId}`)
+        .text("❌ Reject PR", `pr_reject:${prId}`)
+        .row();
+    } else if (options.canEdit) {
+      kb.text("✏️ Edit PR", `pr_owner_edit:${prId}`)
+        .text("🗑 Delete PR", `pr_owner_delete:${prId}`)
+        .row();
+    }
   } else if (status === "REJECTED") {
-    kb.text("🔄 Reopen / Review PR", `pr_reopen:${prId}`).row();
+    if (options.canEdit) kb.text("🗑 Delete PR", `pr_owner_delete:${prId}`).row();
+    else kb.text("🔄 Reopen / Review PR", `pr_reopen:${prId}`).row();
   }
   kb.text("📋 View Details", `pr_view:${prId}`);
   return kb;

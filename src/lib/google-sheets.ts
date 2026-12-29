@@ -478,7 +478,7 @@ export async function deleteMaterialRequestRows(mrNumber: string): Promise<void>
  * Delete all rows in PR_SHEET for a given PR number (matched in column A).
  * This keeps the sheet in sync without storing extra identifier columns.
  */
-async function deletePrRows(sheets: any, prNumber: string): Promise<void> {
+async function deletePrRows(sheets: any, prNumber: string, throwOnError = false): Promise<void> {
   if (!SHEET_ID) return;
   try {
     const spreadsheet = await sheets.spreadsheets.get({ spreadsheetId: SHEET_ID });
@@ -516,7 +516,17 @@ async function deletePrRows(sheets: any, prNumber: string): Promise<void> {
     });
   } catch (err) {
     console.error(`Failed to delete PR rows for ${prNumber}:`, err);
+    if (throwOnError) throw err;
   }
+}
+
+/** Remove all Google Sheets rows for a deleted or temporarily edited PR. */
+export async function deletePurchaseRequestRows(prNumber: string): Promise<void> {
+  const sheetId = refreshSheetId();
+  if (!sheetId) throw new Error("GOOGLE_SHEET_ID is not configured");
+  const sheets = await getSheetsClient();
+  if (!sheets) throw new Error(lastSheetsInitError ?? "Google Sheets is not available");
+  await deletePrRows(sheets, prNumber, true);
 }
 
 export async function upsertMaterialRequestRows(

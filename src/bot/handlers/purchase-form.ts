@@ -17,6 +17,9 @@ import {
   savePurchaseRequestDraft,
   getDraftPurchaseRequests,
   getPurchaseRequestsByPurchaser,
+  preparePendingPurchaseRequestForEdit,
+  deletePendingPurchaseRequest,
+  deletePurchaseRequestDraft,
 } from "@/lib/purchase-request";
 import {
   getDraft,
@@ -1377,6 +1380,7 @@ async function handlePurchaseSubmit(
 export async function handleResumePrDraft(ctx: Context, prId: string) {
   const from = ctx.from;
   if (!from) return;
+  const user = await requirePurchaser(BigInt(from.id));
   const active = await getDraft(BigInt(from.id));
   if (active && active.step !== "idle" && active.step !== "mr_saved") {
     await ctx.answerCallbackQuery({ text: "Save or finish the current draft first." }).catch(() => {});
@@ -1394,6 +1398,10 @@ export async function handleResumePrDraft(ctx: Context, prId: string) {
 
   if (!pr || pr.status !== "DRAFT") {
     await ctx.answerCallbackQuery({ text: "Draft not found" });
+    return;
+  }
+  if (pr.purchaserId !== user.id) {
+    await ctx.answerCallbackQuery({ text: "This draft belongs to another purchaser." });
     return;
   }
 
@@ -1447,6 +1455,24 @@ export async function handleResumePrDraft(ctx: Context, prId: string) {
   });
 }
 
+export async function handleEditPendingPurchaseRequest(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requirePurchaser(BigInt(from.id));
+  const active = await getDraft(BigInt(from.id));
+  if (active && active.step !== "idle" && active.step !== "mr_saved") {
+    await ctx.answerCallbackQuery({ text: "Save or finish the current draft first." }).catch(() => {});
+    await ctx.reply("Save or finish your current draft before editing this PR.");
+    return;
+  }
+  try {
+    await preparePendingPurchaseRequestForEdit(prId, user.id);
+    await handleResumePrDraft(ctx, prId);
+  } catch (error) {
+    await ctx.answerCallbackQuery({ text: "This PR is no longer available for editing." }).catch(() => {});
+  }
+}
+
 export async function handleResumeSavedPurchaseDraft(ctx: Context, draftId: string) {
   const from = ctx.from;
   if (!from) return;
@@ -1481,10 +1507,48 @@ export async function handleDeleteSavedPurchaseDraft(ctx: Context, draftId: stri
 export async function handleDeletePrDraft(ctx: Context, prId: string) {
   const from = ctx.from;
   if (!from) return;
+  const user = await requirePurchaser(BigInt(from.id));
+  try {
+    await deletePurchaseRequestDraft(prId, user.id);
+    await ctx.answerCallbackQuery({ text: "Draft deleted" });
+    await ctx.reply("🗑 Draft deleted.");
+  } catch {
+    await ctx.answerCallbackQuery({ text: "Draft not found" }).catch(() => {});
+  }
+}
 
-  await prisma.purchaseRequest.delete({ where: { id: prId, status: "DRAFT" } });
-  await ctx.answerCallbackQuery({ text: "Draft deleted" });
-  await ctx.reply("🗑 Draft deleted.");
+export async function handleDeletePendingPurchaseRequest(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requirePurchaser(BigInt(from.id));
+  const pr = await prisma.purchaseRequest.findUnique({ where: { id: prId } });
+  if (!pr || pr.purchaserId !== user.id || !["PENDING_APPROVAL", "REJECTED"].includes(pr.status)) {
+    await ctx.answerCallbackQuery({ text: "You can delete your PR only before it is approved." }).catch(() => {});
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  await ctx.reply(`Delete Purchase Request ${pr.prNumber}? Its Google Sheet rows will also be removed.`, {
+    reply_markup: new InlineKeyboard()
+      .text("🗑 Confirm Delete", `pr_owner_delete_confirm:${pr.id}`)
+      .text("Cancel", "pr_owner_delete_cancel"),
+  });
+}
+
+export async function handleConfirmDeletePendingPurchaseRequest(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requirePurchaser(BigInt(from.id));
+  try {
+    const deleted = await deletePendingPurchaseRequest(prId, user.id);
+    await ctx.answerCallbackQuery({ text: "PR deleted" }).catch(() => {});
+    await ctx.editMessageText(`🗑 Purchase Request ${deleted.prNumber} deleted. Its Google Sheet rows were removed.`).catch(() => {});
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const text = message === "PR_NOT_DELETABLE"
+      ? "This PR is already approved or is not yours."
+      : "Google Sheets could not remove the PR rows, so the request was kept. Please try again later.";
+    await ctx.answerCallbackQuery({ text }).catch(() => {});
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1676,7 +1740,10 @@ export async function handlePurchaseHistoryFilter(ctx: Context, period: string) 
   for (const pr of prs) {
     await ctx.reply(formatPrDetails(pr), {
       parse_mode: "HTML",
-      reply_markup: prActionKeyboard(pr.id, pr.status),
+      reply_markup: prActionKeyboard(pr.id, pr.status, {
+        canApprove: user.role === "ADMINISTRATOR",
+        canEdit: user.role === "PURCHASER" && pr.purchaserId === user.id,
+      }),
     });
   }
 
@@ -1713,7 +1780,10 @@ export async function handlePendingPurchaseRequests(ctx: Context) {
   for (const pr of pending) {
     await ctx.reply(formatPrListItem(pr), {
       parse_mode: "Markdown",
-      reply_markup: prActionKeyboard(pr.id, pr.status),
+      reply_markup: prActionKeyboard(pr.id, pr.status, {
+        canApprove: user.role === "ADMINISTRATOR",
+        canEdit: user.role === "PURCHASER" && pr.purchaserId === user.id,
+      }),
     });
   }
 }
@@ -1721,7 +1791,7 @@ export async function handlePendingPurchaseRequests(ctx: Context) {
 export async function handlePrViewCallback(ctx: Context, prId: string) {
   const from = ctx.from;
   if (!from) return;
-  
+  const user = await requireUser(BigInt(from.id));
   await ctx.answerCallbackQuery();
   
   try {
@@ -1739,10 +1809,12 @@ export async function handlePrViewCallback(ctx: Context, prId: string) {
       await ctx.reply("❌ Purchase request not found.");
       return;
     }
+    const canApprove = user.role === "ADMINISTRATOR";
+    const canEdit = user.role === "PURCHASER" && pr.purchaserId === user.id;
     
     await ctx.reply(formatPrDetails(pr), {
       parse_mode: "HTML",
-      reply_markup: prActionKeyboard(pr.id, pr.status),
+      reply_markup: prActionKeyboard(pr.id, pr.status, { canApprove, canEdit }),
     });
   } catch (err) {
     console.error("PR view error:", err);
