@@ -29,6 +29,7 @@ import {
   handlePrApproveCallback,
   handlePrRejectCallback,
   handlePrApproveConfirm,
+  handleApprovalCancel,
   handleMrReopenCallback,
   handleMrReopenConfirm,
   handlePrReopenCallback,
@@ -501,6 +502,10 @@ export function createBot(): Bot {
     }
     if (data.startsWith("pr_approve_confirm:")) {
       await handlePrApproveConfirm(ctx, data.replace("pr_approve_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("approval_cancel:")) {
+      await handleApprovalCancel(ctx);
       return;
     }
     if (data.startsWith("pr_approve:")) {

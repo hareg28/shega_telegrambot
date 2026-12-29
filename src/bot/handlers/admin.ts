@@ -28,6 +28,7 @@ import {
   adminFilterKeyboard,
   adminMrActionKeyboard,
   confirmKeyboard,
+  approvalConfirmKeyboard,
   roleSelectKeyboard,
   cancelKeyboard,
   manageRolePickKeyboard,
@@ -419,11 +420,12 @@ export async function handleMrApproveCallback(ctx: Context, mrId: string) {
     return;
   }
 
-  await ctx.answerCallbackQuery();
-  await ctx.reply(`Approve MR *${mr.mrNumber}*?`, {
-    parse_mode: "Markdown",
-    reply_markup: confirmKeyboard("mr_approve", mrId),
-  });
+  try {
+    await ctx.editMessageReplyMarkup({ reply_markup: approvalConfirmKeyboard("mr_approve", mrId) });
+    await ctx.answerCallbackQuery({ text: `Confirm approval of MR ${mr.mrNumber} below.` });
+  } catch {
+    await ctx.answerCallbackQuery({ text: "Could not open approval confirmation." }).catch(() => {});
+  }
 }
 
 export async function handleMrRejectCallback(ctx: Context, mrId: string) {
@@ -531,12 +533,14 @@ export async function handleMrApproveConfirm(ctx: Context, mrId: string) {
     const mr = await getMaterialRequestById(mrId);
 
     if (!mr || (mr.status !== "PENDING_APPROVAL" && mr.status !== "REJECTED")) {
+      await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
       await ctx.answerCallbackQuery({ text: "Cannot approve — already processed" }).catch(() => {});
       return;
     }
 
     await ctx.answerCallbackQuery({ text: "Approving..." }).catch(() => {});
     await approveMaterialRequest(mrId, admin.id);
+    await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
     await ctx.reply(`✅ *${mr.mrNumber}* approved for purchasing.`, {
       parse_mode: "Markdown",
       reply_markup: mainMenuKeyboard(admin),
@@ -672,11 +676,20 @@ export async function handlePrApproveCallback(ctx: Context, prId: string) {
     return;
   }
 
-  await ctx.answerCallbackQuery().catch(() => {});
-  await ctx.reply(`Approve PR *${pr.prNumber}* for MR *${pr.materialRequest.mrNumber}*?`, {
-    parse_mode: "Markdown",
-    reply_markup: confirmKeyboard("pr_approve", prId),
-  });
+  try {
+    await ctx.editMessageReplyMarkup({ reply_markup: approvalConfirmKeyboard("pr_approve", prId) });
+    await ctx.answerCallbackQuery({ text: `Confirm approval of PR ${pr.prNumber} below.` });
+  } catch {
+    await ctx.answerCallbackQuery({ text: "Could not open approval confirmation." }).catch(() => {});
+  }
+}
+
+export async function handleApprovalCancel(ctx: Context) {
+  const from = ctx.from;
+  if (!from) return;
+  await requireAdministrator(BigInt(from.id));
+  await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
+  await ctx.answerCallbackQuery({ text: "Approval cancelled." }).catch(() => {});
 }
 
 export async function handlePrRejectCallback(ctx: Context, prId: string) {
@@ -711,12 +724,14 @@ export async function handlePrApproveConfirm(ctx: Context, prId: string) {
     const pr = await getPurchaseRequestById(prId);
 
     if (!pr || (pr.status !== "PENDING_APPROVAL" && pr.status !== "REJECTED")) {
+      await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
       await ctx.answerCallbackQuery({ text: "Cannot approve — already processed" }).catch(() => {});
       return;
     }
 
     await ctx.answerCallbackQuery({ text: "Approving..." }).catch(() => {});
     await approvePurchaseRequest(prId, admin.id);
+    await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
     await ctx.reply(`✅ PR *${pr.prNumber}* approved.`, {
       parse_mode: "Markdown",
       reply_markup: mainMenuKeyboard(admin),
@@ -812,11 +827,12 @@ export async function handlePurchaseApproveCallback(ctx: Context, mrId: string) 
     return;
   }
 
-  await ctx.answerCallbackQuery();
-  await ctx.reply(`Final approve ${pendingPrs.length} PR(s) for *${mr.mrNumber}*?`, {
-    parse_mode: "Markdown",
-    reply_markup: confirmKeyboard("purchase_approve", mrId),
-  });
+  try {
+    await ctx.editMessageReplyMarkup({ reply_markup: approvalConfirmKeyboard("purchase_approve", mrId) });
+    await ctx.answerCallbackQuery({ text: `Confirm approval of ${pendingPrs.length} PR(s) for MR ${mr.mrNumber} below.` });
+  } catch {
+    await ctx.answerCallbackQuery({ text: "Could not open approval confirmation." }).catch(() => {});
+  }
 }
 
 export async function handlePurchaseRejectCallback(ctx: Context, mrId: string) {
@@ -850,6 +866,7 @@ export async function handlePurchaseApproveConfirm(ctx: Context, mrId: string) {
     const mr = await getMaterialRequestById(mrId);
 
     if (!mr || mr.status !== "WAITING_FINAL_APPROVAL") {
+      await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
       await ctx.answerCallbackQuery({ text: "Cannot approve — invalid status" });
       return;
     }
@@ -858,6 +875,7 @@ export async function handlePurchaseApproveConfirm(ctx: Context, mrId: string) {
       (p) => p.status === "PENDING_APPROVAL"
     );
     if (pendingPrs.length === 0) {
+      await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
       await ctx.answerCallbackQuery({ text: "No pending PRs" });
       return;
     }
@@ -867,6 +885,7 @@ export async function handlePurchaseApproveConfirm(ctx: Context, mrId: string) {
       await approvePurchaseRequest(pr.id, admin.id);
     }
 
+    await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
     await ctx.reply(`✅ *${mr.mrNumber}* — ${pendingPrs.length} PR(s) approved.`, {
       parse_mode: "Markdown",
       reply_markup: mainMenuKeyboard(admin),

@@ -383,6 +383,12 @@ export function confirmKeyboard(action: string, id: string): InlineKeyboard {
     .text("Cancel", "admin_cancel");
 }
 
+export function approvalConfirmKeyboard(action: "mr_approve" | "pr_approve" | "purchase_approve", id: string): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("✅ Yes, approve", `${action}_confirm:${id}`)
+    .text("Cancel", `approval_cancel:${action}:${id}`);
+}
+
 export function removeItemKeyboard(itemCount: number): InlineKeyboard {
   const kb = new InlineKeyboard();
   for (let i = 0; i < itemCount; i++) {
