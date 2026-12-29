@@ -13,7 +13,7 @@ import {
 } from "@/lib/notifications";
 import { logActivity } from "@/lib/activity-log";
 import type { RequestStatus } from "@prisma/client";
-import { clearDraft } from "@/bot/drafts";
+import { clearDraft, saveReturnedMrDraft } from "@/bot/drafts";
 import { deleteMaterialRequestRows } from "@/lib/google-sheets";
 
 export async function submitMaterialRequest(
@@ -239,11 +239,37 @@ export async function reopenMaterialRequest(
 export async function returnMaterialRequestForEdit(mrId: string, adminId: string) {
   const mr = await prisma.materialRequest.findUnique({
     where: { id: mrId },
-    include: { items: { include: { purchaseItems: { include: { purchase: true } } } } },
+    include: {
+      requestedBy: true,
+      items: { orderBy: { sortOrder: "asc" }, include: { purchaseItems: { include: { purchase: true } } } },
+    },
   });
   if (!mr || mr.status !== "APPROVED_FOR_PURCHASING") throw new Error("INVALID_STATUS");
   if (!mr.items.some((item) => getItemFulfillment(item).remainingQty > 0)) throw new Error("NO_REMAINING_ITEMS");
   const updated = await prisma.materialRequest.update({ where: { id: mrId }, data: { status: "RETURNED_FOR_EDIT" }, include: { items: true, requestedBy: true } });
+  const editableItems = mr.items
+    .filter((item) => getItemFulfillment(item).purchasedQty === 0)
+    .map((item) => {
+      const match = item.itemName.match(/^\[([^\]]+)\]\s*(.*)$/);
+      return {
+        itemName: match ? match[2].trim() : item.itemName,
+        quantity: Number(item.quantity),
+        unit: item.unit,
+        boqSection: match?.[1] ?? undefined,
+      };
+    });
+  await saveReturnedMrDraft(mr.requestedBy.telegramId, mr.requestedById, `returned-${mr.id}`, {
+    flowType: "mr",
+    _editingMrId: mr.id,
+    mrNumber: mr.mrNumber,
+    projectId: mr.projectId,
+    projectName: mr.projectName,
+    projectType: mr.projectType ?? undefined,
+    boq: mr.boq ?? undefined,
+    requestDate: mr.requestDate.toISOString(),
+    requestedBy: mr.requesterName ?? mr.requestedBy.fullName,
+    items: editableItems,
+  });
   await logActivity("MR_RETURNED_FOR_EDIT", "MaterialRequest", mrId, adminId);
   await notifyMrReturnedForEdit(mrId).catch(console.error);
   const { upsertMaterialRequestRows } = await import("@/lib/google-sheets");

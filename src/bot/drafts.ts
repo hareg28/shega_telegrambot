@@ -162,6 +162,44 @@ export async function saveMrDraftSnapshot(telegramId: bigint) {
   });
 }
 
+/** Save an administrator-returned MR in the requester's persistent draft list. */
+export async function saveReturnedMrDraft(
+  telegramId: bigint,
+  userId: string,
+  draftId: string,
+  data: DraftData,
+) {
+  const existing = await getDraft(telegramId);
+  const savedMrDrafts = savedMrDraftsFromRow(existing);
+  const savedPurchaseDrafts = savedPurchaseDraftsFromRow(existing);
+  const savedDraft: SavedMrDraft = { id: draftId, savedAt: new Date().toISOString(), data };
+  const index = savedMrDrafts.findIndex((item) => item.id === draftId);
+  if (index >= 0) savedMrDrafts[index] = savedDraft;
+  else savedMrDrafts.push(savedDraft);
+
+  const currentData = existing ? getDraftData(existing) : {};
+  const dataToStore = existing && existing.step !== "idle" && existing.step !== "mr_saved"
+    ? { ...currentData, _savedMrDrafts: savedMrDrafts, _savedPurchaseDrafts: savedPurchaseDrafts }
+    : { _savedMrDrafts: savedMrDrafts, _savedPurchaseDrafts: savedPurchaseDrafts };
+  return prisma.formDraft.upsert({
+    where: { telegramId },
+    create: {
+      telegramId,
+      userId,
+      step: "idle",
+      flowType: savedMrDrafts.length ? "mr" : "purchase",
+      data: toJson(dataToStore),
+    },
+    update: {
+      ...(existing && existing.step !== "idle" && existing.step !== "mr_saved"
+        ? {}
+        : { step: "idle", flowType: savedMrDrafts.length ? "mr" : "purchase" }),
+      userId,
+      data: toJson(dataToStore),
+    },
+  });
+}
+
 export async function resumeSavedMrDraft(telegramId: bigint, draftId: string) {
   const existing = await getDraft(telegramId);
   const savedMrDrafts = savedMrDraftsFromRow(existing);

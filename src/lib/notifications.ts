@@ -769,7 +769,7 @@ export async function notifyMrReturnedForEdit(mrId: string) {
   if (!mr) return;
   await sendMessage(
     mr.requestedBy.telegramId,
-    `✏️ <b>Material Request Returned for Editing</b>\n\nMR <b>${esc(mr.mrNumber)}</b> was returned by the administrator. Please edit the remaining unpurchased materials and resubmit it for approval.`
+    `✏️ <b>Material Request Returned for Editing</b>\n\nMR <b>${esc(mr.mrNumber)}</b> was returned by the administrator and saved in your drafts. Open <b>Saved Drafts</b> to resume editing the remaining unpurchased materials, then resubmit it for approval.`
   );
   await createNotification(mr.requestedById, `MR ${mr.mrNumber} was returned for editing`, mrId);
 }
