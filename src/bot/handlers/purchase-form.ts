@@ -1742,7 +1742,7 @@ export async function handlePurchaseHistoryFilter(ctx: Context, period: string) 
       parse_mode: "HTML",
       reply_markup: prActionKeyboard(pr.id, pr.status, {
         canApprove: user.role === "ADMINISTRATOR",
-        canEdit: user.role === "PURCHASER" && pr.purchaserId === user.id,
+        canEdit: pr.purchaserId === user.id,
       }),
     });
   }
@@ -1782,7 +1782,7 @@ export async function handlePendingPurchaseRequests(ctx: Context) {
       parse_mode: "Markdown",
       reply_markup: prActionKeyboard(pr.id, pr.status, {
         canApprove: user.role === "ADMINISTRATOR",
-        canEdit: user.role === "PURCHASER" && pr.purchaserId === user.id,
+        canEdit: pr.purchaserId === user.id,
       }),
     });
   }
@@ -1810,7 +1810,7 @@ export async function handlePrViewCallback(ctx: Context, prId: string) {
       return;
     }
     const canApprove = user.role === "ADMINISTRATOR";
-    const canEdit = user.role === "PURCHASER" && pr.purchaserId === user.id;
+    const canEdit = pr.purchaserId === user.id;
     
     await ctx.reply(formatPrDetails(pr), {
       parse_mode: "HTML",
