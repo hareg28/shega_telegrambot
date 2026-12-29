@@ -824,6 +824,10 @@ export async function handlePrApproveConfirm(ctx: Context, prId: string) {
       parse_mode: "Markdown",
       reply_markup: mainMenuKeyboard(admin),
     });
+    await ctx.reply(`Manage approved PR *${pr.prNumber}*:`, {
+      parse_mode: "Markdown",
+      reply_markup: prActionKeyboard(prId, "APPROVED", { canManageApproved: true }),
+    });
   } catch (err) {
     console.error("PR approve error:", err);
     try {
