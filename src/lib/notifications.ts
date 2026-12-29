@@ -630,6 +630,19 @@ export async function notifyPaymentCompleted(prId: string, paidByUserId: string)
   await syncEntityToGroup("MaterialRequest", pr.materialRequest.id);
 }
 
+export async function notifyPurchaseReturnedForEdit(prId: string) {
+  const pr = await prisma.purchaseRequest.findUnique({
+    where: { id: prId },
+    include: { purchaser: true, materialRequest: true },
+  });
+  if (!pr) return;
+  await sendMessage(
+    pr.purchaser.telegramId,
+    `✏️ <b>Purchase Request Returned for Editing</b>\n\nPR <b>${esc(pr.prNumber)}</b> was returned by the administrator and is now available in <b>Saved Drafts</b>. Resume, edit, and resubmit it for approval.`
+  );
+  await createNotification(pr.purchaserId, `PR ${pr.prNumber} was returned for editing`, pr.materialRequestId);
+}
+
 export async function notifyPurchaseRejected(mrId: string, prId: string, remarks?: string) {
   const mr = await prisma.materialRequest.findUnique({
     where: { id: mrId },

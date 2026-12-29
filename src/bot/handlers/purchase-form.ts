@@ -1744,6 +1744,7 @@ export async function handlePurchaseHistoryFilter(ctx: Context, period: string) 
       reply_markup: prActionKeyboard(pr.id, pr.status, {
         canApprove: user.role === "ADMINISTRATOR",
         canEdit: pr.purchaserId === user.id,
+        canManageApproved: user.role === "ADMINISTRATOR" && pr.status === "APPROVED" && pr.paymentStatus === "UNPAID" && !pr.purchasedDate,
       }),
     });
   }
@@ -1829,7 +1830,7 @@ export async function handleAllPurchaseRequestsFilter(ctx: Context, filter: stri
     await ctx.answerCallbackQuery({ text: "You don't have purchaser access." }).catch(() => {});
     return;
   }
-  const allStatuses = ["PENDING_APPROVAL", "APPROVED", "REJECTED", "ORDERED", "DELIVERED", "COMPLETED", "CLOSED", "CANCELLED"];
+  const allStatuses = ["PENDING_APPROVAL", "APPROVED", "REJECTED", "ORDERED", "DELIVERED", "COMPLETED", "CLOSED", "CANCELLED", "VOIDED"];
   const statuses = filter === "ALL"
     ? allStatuses
     : filter === "CANCELLED"
@@ -1853,6 +1854,7 @@ export async function handleAllPurchaseRequestsFilter(ctx: Context, filter: stri
       reply_markup: prActionKeyboard(pr.id, pr.status, {
         canApprove: user.role === "ADMINISTRATOR",
         canEdit: pr.purchaserId === user.id,
+        canManageApproved: user.role === "ADMINISTRATOR" && pr.status === "APPROVED" && pr.paymentStatus === "UNPAID" && !pr.purchasedDate,
       }),
     });
   }
@@ -1883,10 +1885,11 @@ export async function handlePrViewCallback(ctx: Context, prId: string) {
     }
     const canApprove = user.role === "ADMINISTRATOR";
     const canEdit = pr.purchaserId === user.id;
+    const canManageApproved = user.role === "ADMINISTRATOR" && pr.status === "APPROVED" && pr.paymentStatus === "UNPAID" && !pr.purchasedDate;
     
     await ctx.reply(formatPrDetails(pr), {
       parse_mode: "HTML",
-      reply_markup: prActionKeyboard(pr.id, pr.status, { canApprove, canEdit }),
+      reply_markup: prActionKeyboard(pr.id, pr.status, { canApprove, canEdit, canManageApproved }),
     });
   } catch (err) {
     console.error("PR view error:", err);

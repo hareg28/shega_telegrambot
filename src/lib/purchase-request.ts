@@ -221,6 +221,34 @@ export async function deletePendingPurchaseRequest(prId: string, purchaserId: st
   return pr;
 }
 
+/** Admins may return an approved PR to its purchaser before purchasing or payment begins. */
+export async function returnApprovedPurchaseRequestForEdit(prId: string, adminId: string) {
+  const pr = await prisma.purchaseRequest.findUnique({ where: { id: prId } });
+  if (!pr || pr.status !== "APPROVED" || pr.paymentStatus !== "UNPAID" || pr.purchasedDate) {
+    throw new Error("PR_NOT_RETURNABLE");
+  }
+  await deletePurchaseRequestRows(pr.prNumber);
+  const result = await prisma.purchaseRequest.updateMany({
+    where: { id: prId, status: "APPROVED", paymentStatus: "UNPAID", purchasedDate: null },
+    data: { status: "DRAFT" },
+  });
+  if (result.count !== 1) throw new Error("PR_NOT_RETURNABLE");
+  await logActivity("PURCHASE_RETURNED_FOR_EDIT", "PurchaseRequest", prId, adminId, { prNumber: pr.prNumber });
+  const { notifyPurchaseReturnedForEdit } = await import("@/lib/notifications");
+  await notifyPurchaseReturnedForEdit(prId).catch(console.error);
+  return pr;
+}
+
+/** Admins may delete an approved PR only while it remains unpaid and unpurchased. */
+export async function deleteApprovedPurchaseRequest(prId: string, adminId: string) {
+  const pr = await prisma.purchaseRequest.findUnique({ where: { id: prId } });
+  if (!pr || pr.status !== "APPROVED" || pr.paymentStatus !== "UNPAID" || pr.purchasedDate) {
+    throw new Error("PR_NOT_DELETABLE");
+  }
+  await permanentlyDeletePurchaseRequest(pr, adminId);
+  return pr;
+}
+
 /** Delete an existing PR draft and restore MR purchasing state if it was the last PR. */
 export async function deletePurchaseRequestDraft(prId: string, purchaserId: string) {
   const pr = await prisma.purchaseRequest.findUnique({ where: { id: prId } });
@@ -465,6 +493,27 @@ export async function approvePurchaseRequest(
   }
 
   return completed;
+}
+
+export async function voidApprovedPurchaseRequest(prId: string, adminId: string, reason?: string) {
+  const pr = await prisma.purchaseRequest.findUnique({ where: { id: prId } });
+  if (!pr || pr.status !== "APPROVED" || pr.paymentStatus !== "UNPAID" || pr.purchasedDate) {
+    throw new Error("INVALID_STATUS");
+  }
+
+  const result = await prisma.purchaseRequest.updateMany({
+    where: { id: prId, status: "APPROVED", paymentStatus: "UNPAID", purchasedDate: null },
+    data: { status: "VOIDED", rejectionReason: reason?.trim() || "Voided by administrator" },
+  });
+  if (result.count !== 1) throw new Error("INVALID_STATUS");
+
+  await logActivity("PURCHASE_VOIDED", "PurchaseRequest", prId, adminId, { reason: reason?.trim() || null });
+  const updated = await getPurchaseRequestById(prId);
+  if (updated) {
+    await upsertPurchaseRequestRows(updated as any).catch(console.error);
+    await syncEntityToGroup("MaterialRequest", updated.materialRequestId).catch(console.error);
+  }
+  return updated;
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

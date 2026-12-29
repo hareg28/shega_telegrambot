@@ -728,6 +728,11 @@ export async function handleFinancePayCallback(ctx: Context, method: "CASH" | "C
     return;
   }
 
+  if (!["APPROVED", "ORDERED", "COMPLETED"].includes(pr.status)) {
+    await ctx.reply("❌ This purchase request is not eligible for payment.");
+    return;
+  }
+
   if (pr.paymentStatus === "PAID") {
     const paidMethod = pr.paymentMethod === "CASH" ? "💵 Cash" : pr.paymentMethod === "CHECK" ? "📝 Check" : "💳 Credit";
     await ctx.reply(`ℹ️ PR *${pr.prNumber}* has already been paid via ${paidMethod}.`, {
@@ -826,9 +831,9 @@ export async function handleFinanceConfirmPayment(
   const paymentOrder = await prisma.$transaction(async (tx) => {
     const current = await tx.purchaseRequest.findUnique({
       where: { id: prId },
-      select: { paymentStatus: true },
+      select: { paymentStatus: true, status: true },
     });
-    if (!current || current.paymentStatus !== "UNPAID") throw new Error("PAYMENT_CONFLICT");
+    if (!current || current.paymentStatus !== "UNPAID" || !["APPROVED", "ORDERED", "COMPLETED"].includes(current.status)) throw new Error("PAYMENT_CONFLICT");
     const order = await createPaymentOrder(tx, {
       method,
       supplierName: pr.supplierName,
@@ -839,7 +844,7 @@ export async function handleFinanceConfirmPayment(
       createdById: user.id,
     });
     const updateResult = await tx.purchaseRequest.updateMany({
-      where: { id: prId, paymentStatus: "UNPAID" },
+      where: { id: prId, paymentStatus: "UNPAID", status: { in: ["APPROVED", "ORDERED", "COMPLETED"] } },
       data: {
         paymentStatus: "PAID",
         paymentMethod: method,

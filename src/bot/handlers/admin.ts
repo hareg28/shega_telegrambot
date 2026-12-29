@@ -20,6 +20,9 @@ import {
   approvePurchaseRequest,
   rejectPurchaseRequest,
   getPurchaseRequestById,
+  returnApprovedPurchaseRequestForEdit,
+  deleteApprovedPurchaseRequest,
+  voidApprovedPurchaseRequest,
 } from "@/lib/purchase-request";
 import type { RequestStatus, UserRole } from "@prisma/client";
 import { formatMrDetails, formatMrListItem, formatPrDetails } from "../formatters";
@@ -690,6 +693,91 @@ export async function handleApprovalCancel(ctx: Context) {
   await requireAdministrator(BigInt(from.id));
   await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
   await ctx.answerCallbackQuery({ text: "Approval cancelled." }).catch(() => {});
+}
+
+export async function handlePrAdminReturnEditCallback(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  await requireAdministrator(BigInt(from.id));
+  const pr = await getPurchaseRequestById(prId);
+  if (!pr || pr.status !== "APPROVED" || pr.paymentStatus !== "UNPAID" || pr.purchasedDate) {
+    await ctx.answerCallbackQuery({ text: "Only unpaid, unpurchased approved PRs can be returned." }).catch(() => {});
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  await ctx.reply(`Return PR ${pr.prNumber} to the purchaser's Saved Drafts for editing?`, {
+    reply_markup: confirmKeyboard("pr_admin_edit", prId),
+  });
+}
+
+export async function handlePrAdminReturnEditConfirm(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const admin = await requireAdministrator(BigInt(from.id));
+  try {
+    const pr = await returnApprovedPurchaseRequestForEdit(prId, admin.id);
+    await ctx.answerCallbackQuery({ text: "PR returned for editing" }).catch(() => {});
+    await ctx.reply(`✏️ PR ${pr.prNumber} was returned to the purchaser's Saved Drafts.`);
+  } catch {
+    await ctx.answerCallbackQuery({ text: "This PR is no longer eligible for editing." }).catch(() => {});
+  }
+}
+
+export async function handlePrAdminDeleteCallback(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  await requireAdministrator(BigInt(from.id));
+  const pr = await getPurchaseRequestById(prId);
+  if (!pr || pr.status !== "APPROVED" || pr.paymentStatus !== "UNPAID" || pr.purchasedDate) {
+    await ctx.answerCallbackQuery({ text: "Only unpaid, unpurchased approved PRs can be deleted." }).catch(() => {});
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  await ctx.reply(`Delete approved PR ${pr.prNumber}? This removes its Google Sheet rows too.`, {
+    reply_markup: confirmKeyboard("pr_admin_delete", prId),
+  });
+}
+
+export async function handlePrAdminDeleteConfirm(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const admin = await requireAdministrator(BigInt(from.id));
+  try {
+    const pr = await deleteApprovedPurchaseRequest(prId, admin.id);
+    await ctx.answerCallbackQuery({ text: "PR deleted" }).catch(() => {});
+    await ctx.reply(`🗑 Approved PR ${pr.prNumber} was deleted. Its Google Sheet rows were removed.`);
+  } catch {
+    await ctx.answerCallbackQuery({ text: "This PR is no longer eligible for deletion." }).catch(() => {});
+  }
+}
+
+export async function handlePrAdminVoidCallback(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  await requireAdministrator(BigInt(from.id));
+  const pr = await getPurchaseRequestById(prId);
+  if (!pr || pr.status !== "APPROVED" || pr.paymentStatus !== "UNPAID" || pr.purchasedDate) {
+    await ctx.answerCallbackQuery({ text: "Only unpaid, unpurchased approved PRs can be voided." }).catch(() => {});
+    return;
+  }
+  await ctx.answerCallbackQuery().catch(() => {});
+  await ctx.reply(
+    `Void approved PR ${pr.prNumber}? This keeps the record and its history, but stops further processing.`,
+    { reply_markup: confirmKeyboard("pr_admin_void", prId) }
+  );
+}
+
+export async function handlePrAdminVoidConfirm(ctx: Context, prId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const admin = await requireAdministrator(BigInt(from.id));
+  try {
+    const pr = await voidApprovedPurchaseRequest(prId, admin.id);
+    await ctx.answerCallbackQuery({ text: "PR voided" }).catch(() => {});
+    await ctx.reply(`🚫 Approved PR ${pr?.prNumber ?? ""} was voided. Its record and history were preserved.`);
+  } catch {
+    await ctx.answerCallbackQuery({ text: "This PR is no longer eligible for voiding." }).catch(() => {});
+  }
 }
 
 export async function handlePrRejectCallback(ctx: Context, prId: string) {

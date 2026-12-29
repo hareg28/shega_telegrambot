@@ -27,6 +27,12 @@ import {
   handlePurchaseRejectCallback,
   handlePurchaseApproveConfirm,
   handlePrApproveCallback,
+  handlePrAdminReturnEditCallback,
+  handlePrAdminReturnEditConfirm,
+  handlePrAdminDeleteCallback,
+  handlePrAdminDeleteConfirm,
+  handlePrAdminVoidCallback,
+  handlePrAdminVoidConfirm,
   handlePrRejectCallback,
   handlePrApproveConfirm,
   handleApprovalCancel,
@@ -509,6 +515,30 @@ export function createBot(): Bot {
     }
     if (data.startsWith("pr_approve_confirm:")) {
       await handlePrApproveConfirm(ctx, data.replace("pr_approve_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("pr_admin_edit_confirm:")) {
+      await handlePrAdminReturnEditConfirm(ctx, data.replace("pr_admin_edit_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("pr_admin_edit:")) {
+      await handlePrAdminReturnEditCallback(ctx, data.replace("pr_admin_edit:", ""));
+      return;
+    }
+    if (data.startsWith("pr_admin_delete_confirm:")) {
+      await handlePrAdminDeleteConfirm(ctx, data.replace("pr_admin_delete_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("pr_admin_void_confirm:")) {
+      await handlePrAdminVoidConfirm(ctx, data.replace("pr_admin_void_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("pr_admin_void:")) {
+      await handlePrAdminVoidCallback(ctx, data.replace("pr_admin_void:", ""));
+      return;
+    }
+    if (data.startsWith("pr_admin_delete:")) {
+      await handlePrAdminDeleteCallback(ctx, data.replace("pr_admin_delete:", ""));
       return;
     }
     if (data.startsWith("approval_cancel:")) {

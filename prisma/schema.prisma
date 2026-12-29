@@ -344,6 +344,7 @@ enum PurchaseStatus {
   COMPLETED
   CLOSED
   CANCELLED
+  VOIDED
 }
 
 enum DeliveryStatus {
