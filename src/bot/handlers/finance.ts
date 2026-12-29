@@ -18,7 +18,7 @@ import {
   getDraftData,
   updateDraftData,
 } from "../drafts";
-import { decimalToNumber, formatMoney, formatDate, roundMoney, WITHHOLDING_RATE } from "@/lib/calculations";
+import { decimalToNumber, formatMoney, formatDate, getRequesterDisplayName, roundMoney, WITHHOLDING_RATE } from "@/lib/calculations";
 import { notifyPaymentCompleted } from "@/lib/notifications";
 import { upsertPurchaseRequestRows } from "@/lib/google-sheets";
 import { generatePaymentOrderReceiptPdf, generatePaymentReceiptPdf } from "@/lib/export/pdf";
@@ -38,6 +38,7 @@ function requestedMethodLabel(method: string | null | undefined): string {
 
 type PendingPaymentGroup = {
   key: string;
+  groupType?: "requester" | "supplier";
   supplierName: string;
   requestedMethod: "CASH" | "CHECK" | "CARD" | null;
   prIds: string[];
@@ -121,18 +122,25 @@ export async function handlePendingPayments(ctx: Context) {
     return;
   }
 
-  const groups = new Map<string, { supplierName: string; requestedMethod: "CASH" | "CHECK" | "CARD" | null; prs: typeof pendingPrs }>();
+  const groups = new Map<string, { groupType: "requester" | "supplier"; supplierName: string; requestedMethod: "CASH" | "CHECK" | "CARD" | null; prs: typeof pendingPrs }>();
   for (const pr of pendingPrs) {
-    const supplierKey = pr.supplierId || pr.supplierName.trim().toLocaleLowerCase();
     const requestedMethod = pr.requestedPaymentMethod as "CASH" | "CHECK" | "CARD" | null;
-    const key = `${supplierKey}:${requestedMethod ?? "UNSPECIFIED"}`;
-    const group = groups.get(key) ?? { supplierName: pr.supplierName, requestedMethod, prs: [] };
+    const isCash = requestedMethod === "CASH";
+    const requesterName = getRequesterDisplayName(pr.materialRequest);
+    const groupType: "requester" | "supplier" = isCash ? "requester" : "supplier";
+    const groupKeyPart = isCash
+      ? `req:${requesterName.trim().toLocaleLowerCase()}`
+      : `sup:${pr.supplierId || pr.supplierName.trim().toLocaleLowerCase()}`;
+    const groupLabel = isCash ? requesterName : pr.supplierName;
+    const key = `${groupKeyPart}:${requestedMethod ?? "UNSPECIFIED"}`;
+    const group = groups.get(key) ?? { groupType, supplierName: groupLabel, requestedMethod, prs: [] };
     group.prs.push(pr);
     groups.set(key, group);
   }
 
   const paymentGroups: PendingPaymentGroup[] = [...groups.entries()].map(([key, group]) => ({
     key,
+    groupType: group.groupType,
     supplierName: group.supplierName,
     requestedMethod: group.requestedMethod,
     prIds: group.prs.map((pr) => pr.id),
@@ -177,13 +185,19 @@ export async function handleFinancePaymentCategoryCallback(ctx: Context, method:
   } as any);
   await setDraftStep(telegramId, "finance_batch_choose_supplier");
   await ctx.answerCallbackQuery();
-  await ctx.reply(`${categoryLabel(selectedMethod)} <b>Pending PRs</b>\nChoose a supplier or select PRs to pay together:`, { parse_mode: "HTML" });
+  const isRequesterView = selectedMethod === "CASH";
+  await ctx.reply(
+    `${categoryLabel(selectedMethod)} <b>Pending PRs</b>\nChoose a ${isRequesterView ? "requester" : "supplier"} or select PRs to pay together:`,
+    { parse_mode: "HTML" }
+  );
 
   for (const [index, group] of groups.entries()) {
     const prs = await getBatchPaymentPrs(group.prIds);
     const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
+    const groupIsRequester = group.groupType === "requester" || group.requestedMethod === "CASH";
     const prList = prs.map((pr) =>
       `• <b>${esc(pr.prNumber)}</b> — ${esc(pr.materialRequest.projectName)} — ETB ${formatMoney(pr.grandTotal)}\n` +
+      (groupIsRequester ? `   Supplier: <b>${esc(pr.supplierName)}</b>\n` : "") +
       `   Payment method: <b>${requestedMethodLabel(pr.requestedPaymentMethod)}</b>`
     ).join("\n");
     const keyboard = new InlineKeyboard()
@@ -196,8 +210,9 @@ export async function handleFinancePaymentCategoryCallback(ctx: Context, method:
         .text("📝 Check", `finance_batch_pay:CHECK:${index}`)
         .text("💳 Credit", `finance_batch_pay:CARD:${index}`);
     }
+    const groupIcon = groupIsRequester ? "👤" : "🎯";
     await ctx.reply(
-      `🎯 <b>${esc(group.supplierName)}</b>\n${prList}\n\nPRs: <b>${prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>`,
+      `${groupIcon} <b>${esc(group.supplierName)}</b>\n${prList}\n\nPRs: <b>${prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>`,
       { parse_mode: "HTML", reply_markup: keyboard }
     );
   }
@@ -238,10 +253,16 @@ function batchSelectionKeyboard(
   return keyboard;
 }
 
-function batchSelectionText(supplierName: string, prs: Awaited<ReturnType<typeof getBatchPaymentPrs>>, selectedIds: string[]) {
+function batchSelectionText(
+  supplierName: string,
+  prs: Awaited<ReturnType<typeof getBatchPaymentPrs>>,
+  selectedIds: string[],
+  groupType?: "requester" | "supplier"
+) {
   const selected = new Set(selectedIds);
   const total = prs.reduce((sum, pr) => selected.has(pr.id) ? sum + decimalToNumber(pr.grandTotal) : sum, 0);
-  return `🎯 <b>${esc(supplierName)}</b>\nSelect PRs to include in this payment.\n\n` +
+  const icon = groupType === "requester" ? "👤" : "🎯";
+  return `${icon} <b>${esc(supplierName)}</b>\nSelect PRs to include in this payment.\n\n` +
     `Selected: <b>${selected.size}</b> · Total: <b>ETB ${formatMoney(total)}</b>`;
 }
 
@@ -253,19 +274,21 @@ export async function handleFinanceBatchSupplierCallback(ctx: Context, groupInde
   const data = getDraftData(draft) as any;
   const group = data._financePaymentGroups?.[groupIndex];
   if (!group) {
-    await ctx.answerCallbackQuery({ text: "Supplier group expired. Reopen Pending Payments." });
+    await ctx.answerCallbackQuery({ text: "Group expired. Reopen Pending Payments." });
     return;
   }
   const prs = await getBatchPaymentPrs(group.prIds ?? []);
   if (prs.length === 0) {
-    await ctx.answerCallbackQuery({ text: "No unpaid PRs remain for this supplier." });
+    await ctx.answerCallbackQuery({ text: "No unpaid PRs remain in this group." });
     await ctx.reply("✅ Those PRs are already paid. Reopen Pending Payments for the current list.");
     return;
   }
   const prIds = prs.map((pr) => pr.id);
+  const groupType: "requester" | "supplier" = group.groupType ?? (group.requestedMethod === "CASH" ? "requester" : "supplier");
   const nextData = {
     ...data,
     _financeBatchSupplierName: group.supplierName,
+    _financeBatchGroupType: groupType,
     _financeBatchPrIds: prIds,
     _financeBatchSelectedPrIds: prIds,
     _financeBatchMethod: group.requestedMethod ?? undefined,
@@ -273,7 +296,7 @@ export async function handleFinanceBatchSupplierCallback(ctx: Context, groupInde
   };
   await upsertDraft(BigInt(from.id), "finance_batch_select_prs", nextData, user.id, "finance");
   await ctx.answerCallbackQuery();
-  await ctx.reply(batchSelectionText(group.supplierName, prs, prIds), {
+  await ctx.reply(batchSelectionText(group.supplierName, prs, prIds, groupType), {
     parse_mode: "HTML",
     reply_markup: batchSelectionKeyboard(prs, prIds, group.requestedMethod),
   });
@@ -306,9 +329,12 @@ export async function handleFinanceBatchSupplierMethodCallback(
     return;
   }
   const prIds = prs.map((pr) => pr.id);
+  const groupType: "requester" | "supplier" = group.groupType ?? (group.requestedMethod === "CASH" ? "requester" : "supplier");
+  const partyLabel = groupType === "requester" ? "Requester" : "Supplier";
   const batchData = {
     ...data,
     _financeBatchSupplierName: group.supplierName,
+    _financeBatchGroupType: groupType,
     _financeBatchPrIds: prIds,
     _financeBatchSelectedPrIds: prIds,
     _financeBatchMethod: method,
@@ -319,7 +345,7 @@ export async function handleFinanceBatchSupplierMethodCallback(
     await upsertDraft(telegramId, "awaiting_batch_check_reference", batchData, user.id, "finance");
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `📝 <b>Check payment for ${prs.length} PRs</b>\nSupplier: <b>${esc(group.supplierName)}</b>\n` +
+      `📝 <b>Check payment for ${prs.length} PRs</b>\n${partyLabel}: <b>${esc(group.supplierName)}</b>\n` +
       `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\nInvoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
       `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\nNet Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n\n` +
       `Enter one shared check/bank reference. Payment will be recorded only after confirmation.`,
@@ -331,7 +357,7 @@ export async function handleFinanceBatchSupplierMethodCallback(
   await ctx.answerCallbackQuery();
   await ctx.reply(
     `💳 <b>Confirm one payment for ${prs.length} PRs</b>\n` +
-    `Supplier: <b>${esc(group.supplierName)}</b>\n` +
+    `${partyLabel}: <b>${esc(group.supplierName)}</b>\n` +
     `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Invoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
     `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\n` +
@@ -397,7 +423,7 @@ export async function handleFinanceBatchSelectionCallback(ctx: Context, action: 
   await updateDraftData(telegramId, { _financeBatchSelectedPrIds: selectedIds } as any);
   const prs = await getBatchPaymentPrs(allIds);
   await ctx.answerCallbackQuery();
-  const text = batchSelectionText(data._financeBatchSupplierName, prs, selectedIds);
+  const text = batchSelectionText(data._financeBatchSupplierName, prs, selectedIds, data._financeBatchGroupType);
   const keyboard = batchSelectionKeyboard(prs, selectedIds, data._financeBatchMethod);
   try {
     await ctx.editMessageText(text, { parse_mode: "HTML", reply_markup: keyboard });
@@ -426,11 +452,12 @@ export async function handleFinanceBatchMethodCallback(ctx: Context, method: "CA
   }
   const totals = calculateWithholdingTotals(prs);
   await updateDraftData(telegramId, { _financeBatchMethod: method, paymentReference: undefined } as any);
+  const partyLabel = data._financeBatchGroupType === "requester" || method === "CASH" ? "Requester" : "Supplier";
   if (method === "CHECK") {
     await setDraftStep(telegramId, "awaiting_batch_check_reference");
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `📝 <b>Check payment for ${prs.length} PRs</b>\nSupplier: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
+      `📝 <b>Check payment for ${prs.length} PRs</b>\n${partyLabel}: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
       `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\nInvoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
       `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\nNet Payment: <b>ETB ${formatMoney(totals.netAmount)}</b>\n\n` +
       `Enter the shared check/bank reference, or /skip if none.`,
@@ -442,7 +469,7 @@ export async function handleFinanceBatchMethodCallback(ctx: Context, method: "CA
   await ctx.answerCallbackQuery();
   await ctx.reply(
     `💳 <b>Confirm one payment for ${prs.length} PRs</b>\n` +
-    `Supplier: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
+    `${partyLabel}: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
     `PRs: ${prs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Invoice Total: <b>ETB ${formatMoney(totals.grossAmount)}</b>\n` +
     `Withholding (3% before VAT): <b>ETB ${formatMoney(totals.withholdingAmount)}</b>\n` +
@@ -534,8 +561,9 @@ export async function handleFinanceConfirmBatchPayment(ctx: Context, method: "CA
   const total = updatedPrs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
   const methodText = method === "CASH" ? "Cash" : method === "CHECK" ? "Check" : "Credit";
   const orderNumber = updatedPrs.find((pr) => pr.paymentOrderNumber)?.paymentOrderNumber ?? paymentOrder?.orderNumber ?? "—";
+  const partyLabel = data._financeBatchGroupType === "requester" || method === "CASH" ? "Requester" : "Supplier";
   await ctx.reply(
-    `✅ <b>Batch payment recorded</b>\nSupplier: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
+    `✅ <b>Batch payment recorded</b>\n${partyLabel}: <b>${esc(data._financeBatchSupplierName)}</b>\n` +
     `PRs: ${updatedPrs.map((pr) => esc(pr.prNumber)).join(", ")}\n` +
     `Paid: <b>${updatedPrs.length}</b> · Invoice Total: <b>ETB ${formatMoney(total)}</b>\n` +
     `Withholding (3% before VAT): <b>ETB ${formatMoney(paymentOrder?.withholdingAmount ?? 0)}</b>\n` +
