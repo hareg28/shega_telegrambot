@@ -194,11 +194,13 @@ export async function handleFinancePaymentCategoryCallback(ctx: Context, method:
   for (const [index, group] of groups.entries()) {
     const prs = await getBatchPaymentPrs(group.prIds);
     const total = prs.reduce((sum, pr) => sum + decimalToNumber(pr.grandTotal), 0);
+    const paymentTotals = calculateWithholdingTotals(prs);
     const groupIsRequester = group.groupType === "requester" || group.requestedMethod === "CASH";
     const prList = prs.map((pr) =>
       `• <b>${esc(pr.prNumber)}</b> — ${esc(pr.materialRequest.projectName)} — ETB ${formatMoney(pr.grandTotal)}\n` +
       (groupIsRequester ? `   Supplier: <b>${esc(pr.supplierName)}</b>\n` : "") +
-      `   Payment method: <b>${requestedMethodLabel(pr.requestedPaymentMethod)}</b>`
+      `   Withholding: <b>ETB ${formatMoney(calculateWithholdingTotals([pr]).withholdingAmount)}</b> · ` +
+      `Net Payment: <b>ETB ${formatMoney(calculateWithholdingTotals([pr]).netAmount)}</b>`
     ).join("\n");
     const keyboard = new InlineKeyboard()
       .text(`☑️ Select PRs · ETB ${formatMoney(total)}`, `finance_batch_group:${index}`)
@@ -212,7 +214,11 @@ export async function handleFinancePaymentCategoryCallback(ctx: Context, method:
     }
     const groupIcon = groupIsRequester ? "👤" : "🎯";
     await ctx.reply(
-      `${groupIcon} <b>${esc(group.supplierName)}</b>\n${prList}\n\nPRs: <b>${prs.length}</b> · Total: <b>ETB ${formatMoney(total)}</b>`,
+      `${groupIcon} <b>${esc(group.supplierName)}</b>\n${prList}\n\n` +
+      `PRs: <b>${prs.length}</b>\n` +
+      `Total: <b>ETB ${formatMoney(total)}</b>\n` +
+      `Withholding: <b>ETB ${formatMoney(paymentTotals.withholdingAmount)}</b>\n` +
+      `Net Payment: <b>ETB ${formatMoney(paymentTotals.netAmount)}</b>`,
       { parse_mode: "HTML", reply_markup: keyboard }
     );
   }
