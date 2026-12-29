@@ -344,9 +344,10 @@ function formatPurchaseStatusDetails(
   pr: any,
   heading: string,
   remarks?: string,
-  decision?: { label: "Approved By" | "Rejected By"; name?: string | null }
+  decision?: { label: "Approved By" | "Rejected By"; name?: string | null },
+  coordinatorName?: string | null
 ): string {
-  let text = `${heading}\n\n${formatPurchaseSummaryHtml(mr, pr, undefined, pr.approvedBy?.fullName)}`;
+  let text = `${heading}\n\n${formatPurchaseSummaryHtml(mr, pr, coordinatorName, pr.approvedBy?.fullName)}`;
   if (decision?.name) text += `\n\n👤 ${decision.label}: <b>${esc(decision.name)}</b>`;
   if (remarks) text += `\n\n📝 Reason: <b>${esc(remarks)}</b>`;
   return text;
@@ -402,10 +403,7 @@ export async function notifyMrApproved(mrId: string) {
   const approvedByName = mr.approvalHistory[0]?.performedBy?.fullName;
   const summary = formatMrSummaryHtml(mr, approvedByName ? { label: "Approved By", name: approvedByName } : undefined);
 
-  await sendMessage(
-    mr.requestedBy.telegramId,
-    `✅ <b>Material Request Approved</b>\n\n${summary}\n\nYour request has been approved for purchasing.`
-  );
+  await sendMessage(mr.requestedBy.telegramId, `✅ MR <b>${esc(cleanMrNumber(mr.mrNumber))}</b> approved for purchasing.`);
   await createNotification(
     mr.requestedById,
     `Material Request ${mr.mrNumber} approved`,
@@ -413,14 +411,12 @@ export async function notifyMrApproved(mrId: string) {
   );
 
   const purchasers = await getUsersByRole("PURCHASER");
-  const admins = await getUsersByRole("ADMINISTRATOR");
-
   const recipientMap = new Map<string, typeof purchasers[0]>();
-  for (const u of [...purchasers, ...admins]) {
+  for (const u of purchasers) {
     recipientMap.set(u.id, u);
   }
 
-  const msg = `🛒 <b>New Approved Material Request</b>\n\n${summary}\n\nClick the button below to start purchasing directly:`;
+  const msg = `🛒 MR <b>${esc(cleanMrNumber(mr.mrNumber))}</b> approved and ready for purchase.`;
   const inlineKb = new InlineKeyboard().text("🛒 Start Purchase", `purchase_start:${mr.id}`);
 
   await Promise.allSettled([
@@ -510,7 +506,16 @@ export async function notifyPurchaseSubmitted(mrId: string, prId: string) {
 export async function notifyPurchaseApproved(mrId: string, prId: string) {
   const mr = await prisma.materialRequest.findUnique({
     where: { id: mrId },
-    include: { requestedBy: true, items: true },
+    include: {
+      requestedBy: true,
+      items: true,
+      approvalHistory: {
+        where: { action: "MR_APPROVED" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: { performedBy: true },
+      },
+    },
   });
   const pr = await prisma.purchaseRequest.findUnique({
     where: { id: prId },
@@ -519,6 +524,15 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
   if (!mr || !pr) return;
 
   const msg = `✅ <b>PR ${esc(cleanPrNumber(pr.prNumber))} approved.</b>`;
+  const coordinatorName = mr.approvalHistory[0]?.performedBy?.fullName;
+  const groupSummary = formatPurchaseStatusDetails(
+    mr,
+    pr,
+    "✅ <b>Purchase Request Approved</b>",
+    undefined,
+    undefined,
+    coordinatorName
+  );
 
   await Promise.allSettled([
     sendMessage(mr.requestedBy.telegramId, msg),
@@ -527,7 +541,7 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
       `PR ${pr.prNumber} approved for ${mr.mrNumber}`,
       mrId
     ),
-    sendGroupUpdate("PurchaseRequest", pr.id, msg),
+    sendGroupUpdate("PurchaseRequest", pr.id, groupSummary),
     syncEntityToGroup("MaterialRequest", mr.id),
     sendMessage(pr.purchaser.telegramId, msg),
     createNotification(
@@ -553,19 +567,17 @@ export async function notifyFinancePurchaseApproved(mrId: string, prId: string) 
   const financeUsers = await getUsersByRole("FINANCE");
   if (financeUsers.length === 0) return;
 
-  const approvals = await prisma.approvalHistory.findMany({
-    where: { materialRequestId: mrId, action: "MR_APPROVED" },
-    include: { performedBy: true },
-  });
   const grandTotal = decimalToNumber(pr.grandTotal);
-  const coordinatorName = approvals[0]?.performedBy?.fullName || null;
-  const summary = formatPurchaseSummaryHtml(mr, pr, coordinatorName, pr.approvedBy?.fullName);
 
   const { financePaymentActionKeyboard } = await import("@/bot/keyboards");
   const kb = financePaymentActionKeyboard(pr.id, grandTotal);
 
   for (const fUser of financeUsers) {
-    await sendMessage(fUser.telegramId, `💳 <b>New Payment Request</b>\n\n${summary}`, kb);
+    await sendMessage(
+      fUser.telegramId,
+      `💳 <b>PR ${esc(cleanPrNumber(pr.prNumber))} approved and awaiting payment.</b>\nAmount: ETB ${formatMoney(grandTotal)}`,
+      kb
+    );
     await createNotification(fUser.id, `Payment required for PR: ${pr.prNumber} (${mr.projectName})`, mrId);
   }
 }

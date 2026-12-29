@@ -290,7 +290,12 @@ export async function startPurchaseFromMr(ctx: Context, mrId: string) {
   const from = ctx.from;
   if (!from) return;
 
-  await requirePurchaser(BigInt(from.id));
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "PURCHASER")) {
+    await ctx.answerCallbackQuery({ text: "Only purchasers can start an MR purchase." }).catch(() => {});
+    await ctx.reply("❌ Only users with the Purchaser role can start a purchase from an MR.");
+    return;
+  }
   await ctx.answerCallbackQuery().catch(() => {});
   await ctx.reply(
     "How will you purchase materials for this MR? You can save each purchase as a draft and resume it later.",
@@ -306,7 +311,12 @@ export async function handlePurchaseSupplierModeCallback(
   const from = ctx.from;
   if (!from) return;
 
-  const user = await requirePurchaser(BigInt(from.id));
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "PURCHASER")) {
+    await ctx.answerCallbackQuery({ text: "Only purchasers can start an MR purchase." }).catch(() => {});
+    await ctx.reply("❌ Only users with the Purchaser role can start a purchase from an MR.");
+    return;
+  }
   const mr = await getMaterialRequestById(mrId);
 
   if (!mr || (mr.status !== "APPROVED_FOR_PURCHASING" && mr.status !== "WAITING_FINAL_APPROVAL")) {
