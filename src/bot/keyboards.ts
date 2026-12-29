@@ -5,17 +5,20 @@ export function mainMenuKeyboard(user: User): Keyboard {
   const kb = new Keyboard().resized();
   const role = user.role;
 
-  if (role === "REQUESTER" || role === "ADMINISTRATOR") {
+  if (role === "REQUESTER") {
     kb.text(MENU_LABELS.NEW_MR).text(MENU_LABELS.MY_REQUESTS).row();
     kb.text(MENU_LABELS.STATUS).text(MENU_LABELS.HELP);
+  }
+
+  if (role === "ADMINISTRATOR") {
+    kb.text(MENU_LABELS.NEW_MR).text(MENU_LABELS.HELP).row();
   }
 
   if (role === "REQUESTER" || role === "PURCHASER" || role === "ADMINISTRATOR") {
     kb.text(MENU_LABELS.SAVED_DRAFTS).row();
   }
 
-  if (role === "PURCHASER" || role === "ADMINISTRATOR") {
-    if (role === "ADMINISTRATOR") kb.row();
+  if (role === "PURCHASER") {
     kb.text(MENU_LABELS.APPROVED_MRS).text(MENU_LABELS.PENDING_PRS).row();
     kb.text(MENU_LABELS.PETTY_CASH_ORDERS).row();
     kb.text(MENU_LABELS.REMAINING_MATERIALS).row();
@@ -25,11 +28,15 @@ export function mainMenuKeyboard(user: User): Keyboard {
 
   if (role === "ADMINISTRATOR") {
     kb.row()
+      .text(MENU_LABELS.ADMIN_PENDING_PRS)
+      .text(MENU_LABELS.FINANCE_PENDING_PAYMENTS)
+      .row()
+      .text(MENU_LABELS.FINANCE_PAYMENT_HISTORY)
+      .row()
       .text(MENU_LABELS.VIEW_ALL)
       .text(MENU_LABELS.MANAGE_USERS)
       .row()
-      .text(MENU_LABELS.MANAGE_PROJECTS)
-      .text(MENU_LABELS.REGISTER_BOQ);
+      .text(MENU_LABELS.MANAGE_PROJECTS);
   }
 
   if (role === "VIEWER") {
@@ -538,6 +545,7 @@ export const MENU_LABELS = {
   APPROVED_MRS: "🛒 Approved Requests",
   REMAINING_MATERIALS: "📦 Remaining Materials",
   PENDING_PRS: "⏳ Pending Requests",
+  ADMIN_PENDING_PRS: "🛒 Pending Purchase",
   PURCHASE_HISTORY: "📜 Purchase History",
   SUPPLIER_MASTER: "🏢 Supplier Master",
   DELIVERY_TRACKING: "🚚 Delivery Tracking",
