@@ -275,6 +275,11 @@ export function mrActionKeyboard(mrId: string, readOnly = false, status?: string
       .text("📄 PDF", `export_pdf:${mrId}`)
       .text("📊 Excel", `export_excel:${mrId}`);
     if (status === "RETURNED_FOR_EDIT") kb.row().text("✏️ Edit Returned Request", `mr_edit_returned:${mrId}`);
+    if (status === "PENDING_APPROVAL") {
+      kb.row()
+        .text("✏️ Edit Request", `mr_edit_returned:${mrId}`)
+        .text("🗑 Delete", `mr_delete:${mrId}`);
+    }
   }
   return kb;
 }

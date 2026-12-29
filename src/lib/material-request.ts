@@ -14,6 +14,7 @@ import {
 import { logActivity } from "@/lib/activity-log";
 import type { RequestStatus } from "@prisma/client";
 import { clearDraft } from "@/bot/drafts";
+import { deleteMaterialRequestRows } from "@/lib/google-sheets";
 
 export async function submitMaterialRequest(
   userId: string,
@@ -103,7 +104,7 @@ export async function resubmitReturnedMaterialRequest(userId: string, telegramId
     where: { id: mrId },
     include: { items: { include: { purchaseItems: { include: { purchase: true } } } } },
   });
-  if (!mr || mr.requestedById !== userId || mr.status !== "RETURNED_FOR_EDIT") throw new Error("INVALID_EDIT");
+  if (!mr || mr.requestedById !== userId || !["RETURNED_FOR_EDIT", "PENDING_APPROVAL"].includes(mr.status)) throw new Error("INVALID_EDIT");
   const editable = mr.items.filter((item) => getItemFulfillment(item).purchasedQty === 0);
   const nextSort = mr.items.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1;
   const project = await prisma.project.findFirst({ where: { name: { equals: data.projectName?.trim() ?? mr.projectName, mode: "insensitive" } } });
@@ -145,6 +146,26 @@ export async function resubmitReturnedMaterialRequest(userId: string, telegramId
     logActivity("MR_RESUBMITTED", "MaterialRequest", mrId, userId),
   ]);
   return updated;
+}
+
+/** Delete a requester's pending MR and keep the MR Google Sheet in sync. */
+export async function deletePendingMaterialRequest(mrId: string, userId: string) {
+  const mr = await prisma.materialRequest.findUnique({
+    where: { id: mrId },
+    include: { purchaseRequests: { select: { id: true } } },
+  });
+  if (!mr || mr.requestedById !== userId || mr.status !== "PENDING_APPROVAL") {
+    throw new Error("REQUEST_NOT_DELETABLE");
+  }
+  if (mr.purchaseRequests.length > 0) throw new Error("REQUEST_HAS_PURCHASES");
+
+  await deleteMaterialRequestRows(mr.mrNumber);
+  await prisma.$transaction(async (tx) => {
+    await tx.materialRequestItem.deleteMany({ where: { requestId: mrId } });
+    await tx.materialRequest.delete({ where: { id: mrId } });
+  });
+  await logActivity("MR_DELETED", "MaterialRequest", mrId, userId, { mrNumber: mr.mrNumber });
+  return mr;
 }
 
 export async function approveMaterialRequest(

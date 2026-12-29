@@ -6,6 +6,8 @@ import {
   handleRequestStatus,
   handleStatusDraftMessage,
   handleMyRequestsFilterCallback,
+  handleDeleteMaterialRequestCallback,
+  handleDeleteMaterialRequestConfirm,
 } from "./handlers/my-requests";
 import {
   handleViewAllRequests,
@@ -415,6 +417,19 @@ export function createBot(): Bot {
     }
     if (data.startsWith("mr_view:")) {
       await handleMrViewCallback(ctx, data.replace("mr_view:", ""));
+      return;
+    }
+    if (data.startsWith("mr_delete_confirm:")) {
+      await handleDeleteMaterialRequestConfirm(ctx, data.replace("mr_delete_confirm:", ""));
+      return;
+    }
+    if (data.startsWith("mr_delete:")) {
+      await handleDeleteMaterialRequestCallback(ctx, data.replace("mr_delete:", ""));
+      return;
+    }
+    if (data === "mr_delete_cancel") {
+      await ctx.answerCallbackQuery({ text: "Cancelled" });
+      await ctx.editMessageText("Delete cancelled.").catch(() => {});
       return;
     }
     if (data.startsWith("mr_approve_confirm:")) {

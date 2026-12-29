@@ -419,7 +419,7 @@ function colLetter(n: number): string {
  * Delete ALL rows in MR_SHEET that belong to a given MR number (matched in column A).
  * This ensures stale items are removed before rewriting.
  */
-async function deleteMrRows(sheets: any, mrNumber: string): Promise<void> {
+async function deleteMrRows(sheets: any, mrNumber: string, throwOnError = false): Promise<void> {
   if (!SHEET_ID) return;
   try {
     // Get spreadsheet metadata to find the sheet's grid ID
@@ -461,7 +461,17 @@ async function deleteMrRows(sheets: any, mrNumber: string): Promise<void> {
     });
   } catch (err) {
     console.error(`Failed to delete MR rows for ${mrNumber}:`, err);
+    if (throwOnError) throw err;
   }
+}
+
+/** Remove all Google Sheets rows for a deleted material request. */
+export async function deleteMaterialRequestRows(mrNumber: string): Promise<void> {
+  const sheetId = refreshSheetId();
+  if (!sheetId) throw new Error("GOOGLE_SHEET_ID is not configured");
+  const sheets = await getSheetsClient();
+  if (!sheets) throw new Error(lastSheetsInitError ?? "Google Sheets is not available");
+  await deleteMrRows(sheets, mrNumber, true);
 }
 
 /**

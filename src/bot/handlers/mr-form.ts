@@ -747,7 +747,7 @@ export async function handleEditReturnedMr(ctx: Context, mrId: string) {
     where: { id: mrId },
     include: { items: { orderBy: { sortOrder: "asc" }, include: { purchaseItems: { include: { purchase: true } } } } },
   });
-  if (!mr || mr.requestedById !== user.id || mr.status !== "RETURNED_FOR_EDIT") {
+  if (!mr || mr.requestedById !== user.id || !["RETURNED_FOR_EDIT", "PENDING_APPROVAL"].includes(mr.status)) {
     await ctx.answerCallbackQuery({ text: "This request is not available for editing" }).catch(() => {});
     return;
   }

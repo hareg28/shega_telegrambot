@@ -5,6 +5,8 @@ import { formatMrDetails } from "../formatters";
 import { mainMenuKeyboard, mrActionKeyboard } from "../keyboards";
 import { clearDraft } from "../drafts";
 import { InlineKeyboard } from "grammy";
+import prisma from "@/lib/prisma";
+import { deletePendingMaterialRequest } from "@/lib/material-request";
 
 function myRequestsFilterKeyboard() {
   return new InlineKeyboard()
@@ -225,4 +227,46 @@ export async function handleMyRequestsFilterCallback(ctx: Context, data: string)
   }
 
   await showFilteredRequests(ctx, options);
+}
+
+export async function handleDeleteMaterialRequestCallback(ctx: Context, mrId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  const mr = await prisma.materialRequest.findUnique({
+    where: { id: mrId },
+    select: { id: true, mrNumber: true, requestedById: true, status: true },
+  });
+  if (!mr || mr.requestedById !== user.id || mr.status !== "PENDING_APPROVAL") {
+    await ctx.answerCallbackQuery({ text: "Only your pending requests can be deleted." }).catch(() => {});
+    return;
+  }
+  await ctx.answerCallbackQuery();
+  await ctx.reply(
+    `Delete Material Request ${mr.mrNumber}? This will also remove its rows from the Google Sheet.`,
+    {
+      reply_markup: new InlineKeyboard()
+        .text("🗑 Confirm Delete", `mr_delete_confirm:${mr.id}`)
+        .text("Cancel", "mr_delete_cancel"),
+    }
+  );
+}
+
+export async function handleDeleteMaterialRequestConfirm(ctx: Context, mrId: string) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  try {
+    const deleted = await deletePendingMaterialRequest(mrId, user.id);
+    await ctx.answerCallbackQuery({ text: "Request deleted" }).catch(() => {});
+    await ctx.editMessageText(`🗑 Material Request ${deleted.mrNumber} deleted. Its Google Sheet rows were removed.`).catch(() => {});
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const userMessage = message === "REQUEST_HAS_PURCHASES"
+      ? "This request has purchase activity and cannot be deleted."
+      : message === "REQUEST_NOT_DELETABLE"
+        ? "This request is no longer pending and cannot be deleted."
+        : "Google Sheets could not remove the request rows, so the request was kept. Please try again later.";
+    await ctx.answerCallbackQuery({ text: userMessage }).catch(() => {});
+  }
 }
