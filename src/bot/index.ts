@@ -110,6 +110,7 @@ import {
   handleDraftPurchaseRequests,
   handlePurchaseHistoryFilter,
   handlePendingPurchaseRequests,
+  handleAllPurchaseRequests,
   handlePrViewCallback,
   handleApprovedRequestsFilter,
 } from "./handlers/purchase-form";
@@ -280,6 +281,7 @@ export function createBot(): Bot {
   bot.hears(MENU_LABELS.APPROVED_MRS, handleApprovedRequests);
   bot.hears(MENU_LABELS.REMAINING_MATERIALS, handleRemainingMaterialRequests);
   bot.hears(MENU_LABELS.PENDING_PRS, handlePendingPurchaseRequests);
+  bot.hears(MENU_LABELS.ALL_PURCHASE_REQUESTS, handleAllPurchaseRequests);
   bot.hears(MENU_LABELS.ADMIN_PENDING_PRS, handlePendingPurchaseRequests);
   bot.hears(MENU_LABELS.PURCHASE_HISTORY, handlePurchaseHistory);
   bot.hears(MENU_LABELS.PETTY_CASH_ORDERS, handlePettyCashOrders);

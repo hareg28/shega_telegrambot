@@ -20,6 +20,7 @@ export function mainMenuKeyboard(user: User): Keyboard {
 
   if (role === "PURCHASER") {
     kb.text(MENU_LABELS.APPROVED_MRS).text(MENU_LABELS.PENDING_PRS).row();
+    kb.text(MENU_LABELS.ALL_PURCHASE_REQUESTS).row();
     kb.text(MENU_LABELS.PETTY_CASH_ORDERS).row();
     kb.text(MENU_LABELS.REMAINING_MATERIALS).row();
     kb.text(MENU_LABELS.PURCHASE_HISTORY).text(MENU_LABELS.STATUS);
@@ -565,6 +566,7 @@ export const MENU_LABELS = {
   APPROVED_MRS: "🛒 Approved Requests",
   REMAINING_MATERIALS: "📦 Remaining Materials",
   PENDING_PRS: "⏳ Pending Requests",
+  ALL_PURCHASE_REQUESTS: "📑 View All Purchase Requests",
   ADMIN_PENDING_PRS: "🛒 Pending Purchase",
   PURCHASE_HISTORY: "📜 Purchase History",
   SUPPLIER_MASTER: "🏢 Supplier Master",

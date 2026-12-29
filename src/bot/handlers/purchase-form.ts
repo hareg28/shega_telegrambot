@@ -1788,6 +1788,36 @@ export async function handlePendingPurchaseRequests(ctx: Context) {
   }
 }
 
+export async function handleAllPurchaseRequests(ctx: Context) {
+  const from = ctx.from;
+  if (!from) return;
+  const user = await requireUser(BigInt(from.id));
+  if (!hasRole(user, "PURCHASER", "ADMINISTRATOR")) {
+    await ctx.reply("❌ You don't have purchaser access.");
+    return;
+  }
+
+  const prs = await getPurchaseRequestsByPurchaser(user.id, 50, {
+    status: ["PENDING_APPROVAL", "APPROVED", "REJECTED", "ORDERED", "DELIVERED", "COMPLETED", "CLOSED", "CANCELLED"],
+  });
+  if (prs.length === 0) {
+    await ctx.reply("📑 You have no purchase requests yet.", { reply_markup: mainMenuKeyboard(user) });
+    return;
+  }
+
+  await ctx.reply(`📑 <b>All Purchase Requests</b> (${prs.length})`, { parse_mode: "HTML" });
+  for (const pr of prs) {
+    await ctx.reply(formatPrDetails(pr), {
+      parse_mode: "HTML",
+      reply_markup: prActionKeyboard(pr.id, pr.status, {
+        canApprove: user.role === "ADMINISTRATOR",
+        canEdit: pr.purchaserId === user.id,
+      }),
+    });
+  }
+  if (prs.length === 50) await ctx.reply("Showing the latest 50 purchase requests.");
+}
+
 export async function handlePrViewCallback(ctx: Context, prId: string) {
   const from = ctx.from;
   if (!from) return;
