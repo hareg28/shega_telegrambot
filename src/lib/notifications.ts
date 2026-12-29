@@ -517,33 +517,16 @@ export async function notifyPurchaseApproved(mrId: string, prId: string) {
   });
   if (!mr || !pr) return;
 
-  const approvals = await prisma.approvalHistory.findMany({
-    where: { materialRequestId: mrId, action: "MR_APPROVED" },
-    include: { performedBy: true },
-  });
-  const coordinatorName = approvals[0]?.performedBy?.fullName || null;
-  const summary = formatPurchaseSummaryHtml(mr, pr, coordinatorName, pr.approvedBy?.fullName);
-
-  const msg = `✅ <b>Purchase Completed</b>\n\n${summary}\n\nRecorded in the system and Google Sheets.`;
+  const msg = `✅ <b>PR ${esc(cleanPrNumber(pr.prNumber))} approved.</b>`;
 
   await Promise.allSettled([
     sendMessage(mr.requestedBy.telegramId, msg),
     createNotification(
       mr.requestedById,
-      `Purchase completed for ${mr.mrNumber} (PR: ${pr.prNumber})`,
+      `PR ${pr.prNumber} approved for ${mr.mrNumber}`,
       mrId
     ),
-    sendGroupUpdate(
-      "PurchaseRequest",
-      pr.id,
-      formatPurchaseStatusDetails(
-        mr,
-        pr,
-        "✅ <b>Purchase Request Approved</b>",
-        undefined,
-        pr.approvedBy?.fullName ? { label: "Approved By", name: pr.approvedBy.fullName } : undefined
-      )
-    ),
+    sendGroupUpdate("PurchaseRequest", pr.id, msg),
     syncEntityToGroup("MaterialRequest", mr.id),
     sendMessage(pr.purchaser.telegramId, msg),
     createNotification(
