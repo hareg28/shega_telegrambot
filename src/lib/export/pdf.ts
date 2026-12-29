@@ -448,24 +448,6 @@ export async function generatePaymentOrderReceiptPdf(order: any, prs: any[]): Pr
         paymentItemHeader(),
         ...paymentItemRows(pr),
       ], PAYMENT_ITEM_WIDTHS, y, paymentItemHeader());
-
-      const prWithholding = paymentWithholding(pr);
-      const prNet = roundMoney(decimalToNumber(pr.grandTotal) - prWithholding);
-      const summaryHeader: Cell[] = [
-        { text: "Before VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-        { text: "VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-        { text: "Total with VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-        { text: "Withholding", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-        { text: "Net Payment", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
-      ];
-      const summaryValues: Cell[] = [
-        { text: `ETB ${formatMoney(pr.subtotal)}`, align: "right" },
-        { text: `ETB ${formatMoney(pr.vatAmount)}`, align: "right" },
-        { text: `ETB ${formatMoney(pr.grandTotal)}`, align: "right" },
-        { text: `ETB ${formatMoney(prWithholding)}`, align: "right" },
-        { text: `ETB ${formatMoney(prNet)}`, bold: true, align: "right" },
-      ];
-      y = drawTable(doc, [summaryHeader, summaryValues], [109, 109, 109, 109, 109], y + 4, summaryHeader);
       y += 8;
     }
 
@@ -476,12 +458,21 @@ export async function generatePaymentOrderReceiptPdf(order: any, prs: any[]): Pr
     const net = roundMoney(total - withholding);
     y = sectionTitle(doc, "PAYMENT SUMMARY", y + 8);
     drawTable(doc, [
-      [label("Total Before VAT"), { text: `ETB ${formatMoney(subtotal)}`, align: "right" }],
-      [label("VAT"), { text: `ETB ${formatMoney(vatAmount)}`, align: "right" }],
-      [label("Total with VAT"), { text: `ETB ${formatMoney(total)}`, align: "right" }],
-      [label("Withholding"), { text: `ETB ${formatMoney(withholding)}`, align: "right" }],
-      [{ text: "NET PAYMENT", bold: true, fill: NAVY, color: "#FFFFFF" }, { text: `ETB ${formatMoney(net)}`, bold: true, fill: NAVY, color: "#FFFFFF", align: "right" }],
-    ], [190, 337], y + 4);
+      [
+        { text: "Before VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+        { text: "VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+        { text: "Total with VAT", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+        { text: "Withholding", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+        { text: "Net Payment", bold: true, fill: NAVY, color: "#FFFFFF", align: "center" },
+      ],
+      [
+        { text: `ETB ${formatMoney(subtotal)}`, align: "right" },
+        { text: `ETB ${formatMoney(vatAmount)}`, align: "right" },
+        { text: `ETB ${formatMoney(total)}`, align: "right" },
+        { text: `ETB ${formatMoney(withholding)}`, align: "right" },
+        { text: `ETB ${formatMoney(net)}`, bold: true, align: "right" },
+      ],
+    ], [109, 109, 109, 109, 109], y + 4);
     drawHeaderAndFooter(doc);
     doc.end();
   });
