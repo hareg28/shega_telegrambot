@@ -30,6 +30,8 @@ export function mainMenuKeyboard(user: User): Keyboard {
       .text(MENU_LABELS.ADMIN_PENDING_PRS)
       .text(MENU_LABELS.FINANCE_PENDING_PAYMENTS)
       .row()
+      .text(MENU_LABELS.ALL_PURCHASE_REQUESTS)
+      .row()
       .text(MENU_LABELS.FINANCE_PAYMENT_HISTORY)
       .row()
       .text(MENU_LABELS.VIEW_ALL)

@@ -491,6 +491,7 @@ export function formatHelp(role: string): string {
 
   if (role === "ADMINISTRATOR") {
     text += `<b>Administrator:</b>\n`;
+    text += `• 📑 View All Purchase Requests — Review approved PRs and manage them, including deletion before payment or purchase\n`;
     text += `• 📑 View All Requests — Browse & filter\n`;
     text += `• 📁 Manage Projects — Add projects & BOQ references\n`;
     text += `• ✅ Approve MR / ❌ Reject MR — First approval\n`;
